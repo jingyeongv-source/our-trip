@@ -5,15 +5,15 @@
   const CELLS = ['day', 'time', 'kind', 'name', 'way', 'wayFor', 'wayOk', 'ride', 'note', 'pos', 'swap', 'hidden', 'bookOk', 'by', 'at'];
   const get = (o, p) => { const v = p.split('/').reduce((a, k) => a == null ? a : a[k], o); return v === undefined ? null : v; };
   const flat = v => v && typeof v === 'object' ? JSON.stringify(Object.keys(v).sort().filter(k => v[k] != null).map(k => [k, flat(v[k])])) : JSON.stringify(v == null ? null : v);
-  const same = (a, b) => flat(a) === flat(b), at2 = n => String(n).padStart(2, '0');
+  const same = (a, b) => flat(a) === flat(b);
   const root = (app, id) => (app.raw.events[id] ? 'ev/' : 'add/') + id;
   const stamp = (app, r) => ({ [r + '/by']: app.me || null, [r + '/at']: Date.now() });
   const find = (t, id) => t.events[id] || t.removed.find(x => x.id === id);
 
   function who(app, x) {
     if (!x || !x.at) return '';
-    const d = new Date(x.at), m = app.trip.members && app.trip.members[x.by];
-    return [m && m.name, `${d.getMonth() + 1}/${d.getDate()} ${at2(d.getHours())}:${at2(d.getMinutes())}`].filter(Boolean).join(' · ');
+    const m = app.trip.members && app.trip.members[x.by];
+    return [m && m.name, L.stamp(app.trip, x.at)].filter(Boolean).join(' · ');
   }
 
   /* 저장하고, 되돌릴 수 있게 전 값을 기억해요. 그 사이 상대방이 바꾼 칸은 되돌리지 않아요 */

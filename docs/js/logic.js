@@ -52,9 +52,16 @@
     const DEP = /(\d\d):(\d\d) 인천 출발/, dep = (trip.days[first].must || '').match(DEP) || (trip.days[first].must0 || '').match(DEP);
     const go = eventsOf(trip, first).find(e => e.fly && e.off === KR); if (go) { if (now < at(first, go)) return { mode: 'before', today: kr, dday: 0, first }; }
     else if (dep && now < Date.parse(first + 'T' + dep[1] + ':' + dep[2] + ':00+09:00')) return { mode: 'before', today: kr, dday: 0, first };
-    if (eu > last) return { mode: 'after' };
+    const home = eventsOf(trip, last).find(e => e.landOf && e.off === KR);   // 한국에 내린 다음에는 한국 날짜로 세요
+    if ((home && now >= at(last, home) ? kr : eu) > last) return { mode: 'after' };
     return { mode: 'trip', day: eu < first ? first : eu };
   }
+  /* 지금 타고 있는 비행기. 밤새 나는 동안에도 어디로 가는지 보여줘요 */
+  function flying(trip, day, now) {
+    return eventsOf(trip, day).find(e => { const l = e.fly && !e.fly.rail && Object.entries(trip.events).find(([, x]) => x.landOf === e.id); return l && now >= at(day, e) && now < at(l[1].day, l[1]); }) || null;
+  }
+  /* 고친 시각은 휴대폰 시간대와 상관없이, 여행 중이면 여행지 시간, 아니면 한국 시간으로 적어요 */
+  const stamp = (trip, ms) => { const s = new Date(ms + (phase(trip, ms).mode === 'trip' ? EU : KR) * MIN).toISOString(); return `${+s.slice(5, 7)}/${+s.slice(8, 10)} ${s.slice(11, 16)}`; };
   function nextEvent(trip, day, now, done) {
     const minute = Math.floor(now / MIN) * MIN;
     const e = eventsOf(trip, day).find(e => !(done && done[e.id]) && at(day, e) >= minute);
@@ -285,6 +292,6 @@
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { at, driveUrl, filesOf, withTodos, cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { at, flying, stamp, driveUrl, filesOf, withTodos, cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

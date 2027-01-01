@@ -6,7 +6,7 @@
   const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   const S = { state: 'loading', trip: null, live: {}, user: null, online: false, pending: 0, error: '' };
-  let backend, out = {}, remote = {}, last = 0, sending = new Set(), subs = [], timer, warned = false; const waits = {};
+  let leaving = false, backend, out = {}, remote = {}, last = 0, sending = new Set(), subs = [], timer, warned = false; const waits = {};
 
   const emit = () => { S.live = overlay(); S.pending = Object.keys(out).length; subs.forEach(f => f()); };
   function setPath(o, path, v) {
@@ -19,7 +19,7 @@
     Object.entries(out).sort((a, b) => a[1].n - b[1].n).forEach(([p, e]) => setPath(o, p, structuredClone(e.v)));
     return o;
   }
-  const cache = () => S.trip && S.user && put(CACHE, { uid: S.user.uid, email: S.user.email, trip: S.trip, live: remote });
+  const cache = () => !leaving && S.trip && S.user && put(CACHE, { uid: S.user.uid, email: S.user.email, trip: S.trip, live: remote });
   const clearOut = () => { Object.keys(localStorage).filter(k => k.startsWith(OUT)).forEach(k => localStorage.removeItem(k)); out = {}; sending.clear(); };
   const wipe = () => { localStorage.removeItem(CACHE); S.trip = null; remote = {}; };
 
@@ -60,7 +60,9 @@
   S.id = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   S.subscribe = f => subs.push(f);
   S.login = () => { S.error = ''; return backend.login().catch(e => { S.error = /popup-closed|cancelled/.test(e.code || '') ? '' : /network/.test(e.code || '') ? '인터넷 연결을 확인해 주세요' : /popup-blocked/.test(e.code || '') ? '팝업이 막혔어요. 브라우저에서 팝업을 허용해 주세요' : '로그인이 안 됐어요 (' + (e.code || '알 수 없음') + ')'; emit(); }); };
-  S.logout = async () => { wipe(); clearOut(); Object.keys(localStorage).filter(k => k.startsWith('trip-')).forEach(k => localStorage.removeItem(k)); await backend.logout(); S.user = null; S.state = 'login'; emit(); };
+  /* 로그아웃하면 이 휴대폰에 남은 여행 내용을 모두 지우고, 메모리에도 남지 않게 화면을 새로 열어요 */
+  const sweep = () => { wipe(); clearOut(); Object.keys(localStorage).filter(k => k.startsWith('trip-')).forEach(k => localStorage.removeItem(k)); };
+  S.logout = async () => { leaving = true; window.Drive && Drive.forget(); sweep(); try { await backend.logout(); } finally { sweep(); S.user = null; S.state = 'login'; emit(); location.reload(); } };
   S.start = function (b) {
     backend = b;
     for (const k of Object.keys(localStorage)) if (k.startsWith(OUT)) { const e = get(k); if (e) { out[k.slice(OUT.length)] = e; last = Math.max(last, e.n); } }
@@ -69,6 +71,7 @@
     emit();
     b.start({
       user(u) {
+        if (!u && !leaving && S.trip && navigator.onLine === false) return;   // 인터넷이 없어서 로그인을 확인하지 못한 것이면 저장된 일정을 지우지 않아요
         if (!u) { wipe(); S.user = null; S.state = 'login'; return emit(); }
         if (get('trip-uid') && get('trip-uid') !== u.uid) { wipe(); clearOut(); }   // 다른 계정이면 이전 내용은 지워요
         put('trip-uid', u.uid); S.user = { uid: u.uid, email: (u.email || '').toLowerCase() };

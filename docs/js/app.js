@@ -33,7 +33,7 @@
     app.raw = L.withTodos(S.trip, S.live); app.trip = L.merge(S.trip, S.live); app.done = S.live.done || {}; app.packed = S.live.pack || {};
     app.me = (Object.entries(S.trip.members || {}).find(([, m]) => S.user && m.email === S.user.email) || [])[0];
     nav.childNodes.forEach(b => { const on = b.dataset.t === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-    const off = offline && h('p', { class: 'offline', role: 'status' }, S.pending ? `인터넷이 없어요. 적은 내용 ${S.pending}개는 연결되면 저장돼요` : '인터넷이 없어요. 저장된 내용을 보여드려요');
+    const off = offline && h('p', { class: 'offline', role: 'status' }, '인터넷 없음, 저장된 내용을 보여주는 중' + (S.pending ? `. 고친 내용 ${S.pending}개는 연결되면 저장돼요` : ''));
     const st = S.stuck(), act = (t, f) => h('button', { class: 'textlink', onclick: f }, t);
     const bad = st.bad ? h('div', { class: 'offline failed', role: 'alert' }, h('p', null, h('b', null, '저장하지 못했어요'), ` ${S.user.email} 계정에 저장 권한이 없어요. Firebase 규칙의 쓰기(.write)에 이 이메일이 있는지 봐주세요. 적은 내용은 이 휴대폰에만 남아 있어요`), act('다시 저장하기', () => S.retry()), act('적은 내용 버리기', () => S.drop()))
       : !offline && st.late ? h('p', { class: 'offline', role: 'status' }, S.error2 ? `저장 중에 문제가 생겨서 다시 해보고 있어요 (${S.error2})` : '저장이 늦어지고 있어요. 적은 내용은 휴대폰에 있고, 연결되면 저절로 저장돼요') : null;
@@ -57,6 +57,9 @@
   addEventListener('offline', () => { window.BACKEND && BACKEND.sleep(); draw(); }); addEventListener('online', () => { window.BACKEND && BACKEND.wake(); draw(); });
   if (window.BACKEND) S.start(window.BACKEND); else { S.state = 'setup'; draw(); }
 
+  // 휴대폰 공간이 부족해도 저장된 일정을 먼저 지우지 않게 부탁해요
+  navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {});
+
   let last = Math.floor(now() / 60000);
   const tick = () => { const m = Math.floor(now() / 60000); if (m !== last) { last = m; draw(); } };
   setInterval(tick, 5000); document.addEventListener('visibilitychange', () => document.hidden || tick());
@@ -66,7 +69,7 @@
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;
     // 새 버전을 받으면 바로 새 화면으로 바꿔요. 창을 열고 적는 중이면 닫을 때까지 기다려요
-    const swap = () => { if (fresh && !UI.isOpen()) { fresh = false; location.reload(); } };
+    const swap = () => { if (fresh && !UI.isOpen() && !Files.busy()) { fresh = false; location.reload(); } };
     sw.addEventListener('controllerchange', () => { fresh = had; swap(); }); setInterval(swap, 1000);
     sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => document.hidden || r.update().catch(() => {})), () => {});
   }

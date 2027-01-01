@@ -1,6 +1,6 @@
-/* 예약 파일: 파일은 구글 드라이브에 두고 이름과 링크만 저장해요. 일정과 숙소가 같이 써요 */
+/* 예약 파일: 사진과 PDF는 올리는 사람의 구글 드라이브에 두고, 앱에는 이름과 링크만 저장해요. 일정, 숙소, 교통편이 같이 써요 */
 (function () {
-  const { h, icon, sheet, close, toast } = UI, L = Logic;
+  const { h, icon, sheet, close, toast } = UI, L = Logic, MAX = 20 * 1024 * 1024;
   const WRONG = '구글 드라이브 주소만 넣을 수 있어요. 드라이브에서 파일의 링크를 복사해 주세요 (drive.google.com, docs.google.com)';
   const line = f => h('a', { class: 'fileline', href: f.url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': f.name + ' 새 창에서 열기' }, icon('book', 22), h('span', { class: 'grow' }, f.name), icon('right'));
   const list = l => h('div', { class: 'filelist' }, l.map(line));
@@ -10,54 +10,132 @@
   const button = l => l.length === 1 ? h('a', { class: 'filebtn', href: l[0].url, target: '_blank', rel: 'noopener noreferrer' }, icon('book', 20), '예약 내역 보기')
     : h('button', { class: 'filebtn', onclick: () => show(l) }, icon('book', 20), `예약 내역 보기 ${l.length}개`);
 
-  /* 이름과 링크를 적는 칸. 저장 버튼을 누를 때 collect()로 바뀐 것만 모아요 */
-  function editor(app, owner) {
-    const rows = [], box = h('div', { class: 'fileform' }), now = () => L.filesOf(app.store.live, owner);
-    const more = h('button', { class: 'soft wide', type: 'button', onclick: () => add(null).name.focus() }, '예약 파일 추가');
-    const dirty = r => r.gone ? !!r.was : r.was ? r.name.value.trim() !== r.was.name || r.url.value.trim() !== r.was.url : !!(r.name.value.trim() || r.url.value.trim());
-    const tell = (r, t) => { r.note.textContent = t; r.note.hidden = !t; r.url.setAttribute('aria-invalid', String(!!t)); };
-    function add(f) {
-      const r = { id: f ? f.id : Store.id(), was: f, gone: false };
-      r.name = h('input', { type: 'text', value: f ? f.name : '', maxlength: 60, autocomplete: 'off', 'aria-label': '파일 이름', placeholder: '이름 (예: 입장권)' });
-      r.url = h('input', { type: 'text', inputmode: 'url', value: f ? f.url : '', maxlength: 2000, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': '구글 드라이브 링크', placeholder: '구글 드라이브 링크' });
-      r.note = h('p', { class: 'note', role: 'status', hidden: true });
-      r.url.addEventListener('input', () => tell(r, '')); r.url.addEventListener('change', () => tell(r, r.url.value.trim() && !L.driveUrl(r.url.value) ? WRONG : ''));
-      r.el = h('div', { class: 'filerow' }); rows.push(r); box.insertBefore(r.el, more); draw(r); return r;
+  /* 올리는 중인 파일과 적는 중인 칸은 창을 닫아도 남아 있어요.
+     held는 아직 저장하지 않은 새 일정의 파일이에요 */
+  const jobs = [], held = {}, forms = {}, note = {}; let running = false;
+  const form = o => forms[o] = forms[o] || {};
+  const now = (app, o) => L.filesOf(held[o] ? { files: { [o]: held[o] } } : app.store.live, o);
+  const put = (app, o, id, v) => { if (held[o]) { v ? held[o][id] = v : delete held[o][id]; } else app.store.setMany({ [`files/${o}/${id}`]: v }); redraw(o); };
+  const rec = f => { const { id, ...r } = f; return r; };
+  const redraw = o => document.querySelectorAll('.filebox').forEach(b => b.dataset.o === o && b.draw());
+  const seen = o => [...document.querySelectorAll('.scrim.on .filebox')].some(b => b.dataset.o === o);
+  const mateMail = app => { const me = (app.store.user || {}).email, m = Object.values(app.trip.members || {}).find(m => m.email && m.email.toLowerCase() !== me); return m ? m.email.toLowerCase() : ''; };
+
+  /* 확인 창. 열려 있는 창 위에 떠요 */
+  function confirm(title, text, yes, act) {
+    const d = h('dialog', { class: 'ask', 'aria-label': title }, h('h2', null, title), h('p', null, text), h('div', { class: 'two' }, h('button', { class: 'soft', onclick: () => d.close() }, '그대로 두기'), h('button', { class: 'soft danger', onclick: () => { d.close(); act(); } }, yes)));
+    d.addEventListener('keydown', e => e.stopPropagation()); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
+  }
+
+  /* 올리기 */
+  const typeOf = f => /^image\/(?!svg)/.test(f.type) || f.type === 'application/pdf' ? f.type : f.type ? '' : /\.pdf$/i.test(f.name) ? 'application/pdf' : /\.(heic|heif)$/i.test(f.name) ? 'image/heic' : '';
+  function pick(app, o) {
+    const i = h('input', { type: 'file', accept: 'image/*,application/pdf', multiple: true });
+    i.addEventListener('change', () => add(app, o, [...i.files])); i.click();
+  }
+  function add(app, o, l) {
+    for (const file of l) {
+      const type = typeOf(file), no = !type ? '사진과 PDF만 올릴 수 있어요' : file.size > MAX ? '20MB보다 커서 올릴 수 없어요' : !file.size ? '비어 있는 파일이에요' : '';
+      jobs.push({ id: Store.id(), o, uid: app.store.user.uid, file, type, name: (file.name || '').replace(/\.\w{2,5}$/, '').slice(0, 60) || '예약 파일', state: no ? 'no' : 'wait', say: no, pct: 0 });
     }
-    const drop = r => { rows.splice(rows.indexOf(r), 1); r.el.remove(); };
-    const draw = r => r.el.replaceChildren(...(r.gone ? [h('p', { class: 'dim' }, `'${r.was.name}' 링크는 저장하면 지워져요`), h('button', { class: 'textlink', type: 'button', onclick: () => { r.gone = false; draw(r); } }, '지우지 않기')]
-      : [r.name, r.url, r.note, h('button', { class: 'textlink', type: 'button', onclick: () => { if (!r.was) return drop(r); r.gone = true; draw(r); } }, '삭제')]));
-    box.append(more); now().forEach(add);
+    redraw(o); run(app); const ask = document.querySelector('.scrim.on .fileask'); ask && ask.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  const SHARE = { none: '상대방 이메일이 아직 등록되지 않아서 상대방은 이 파일을 못 봐요', fail: '상대방에게 공유하지 못했어요. 상대방은 이 파일을 못 봐요' };
+  async function give(app, fid) {
+    const to = mateMail(app); if (!to) return 'none';
+    try { await Drive.share(fid, to); return ''; } catch (e) { if (e.kind === 'auth') throw e; return 'fail'; }
+  }
+  /* 한 개씩 차례로 올려요. 허락이 없으면 버튼을 누를 때까지 기다려요 */
+  async function run(app) {
+    if (running) return; running = true;
+    try {
+      for (let j; Drive.ready() && (j = jobs.find(j => j.state === 'wait' && j.uid === app.store.user.uid));) {
+        j.state = 'up'; j.say = ''; redraw(j.o);
+        try {
+          if (!j.up) { await Drive.upload(j, p => { j.pct = p; document.querySelectorAll(`[data-job="${j.id}"]`).forEach(x => { x.textContent = `올리고 있어요 ${p}%`; }); }); j.up = true; }
+          const bad = await give(app, j.fid).catch(() => 'fail'); if ((app.store.user || {}).uid !== j.uid) break;
+          jobs.splice(jobs.indexOf(j), 1); note[j.o] = bad ? '' : '다 올렸어요. 상대방도 볼 수 있어요';
+          put(app, j.o, j.id, { name: j.name, url: Drive.url(j.fid), by: app.me || null, at: Date.now(), up: true, ...(bad ? { share: bad } : {}) });
+          if (!seen(j.o)) toast(bad ? `올렸어요. 하지만 ${SHARE[bad]}` : `'${j.name}' 파일을 올렸어요`);
+        } catch (e) { j.state = e.kind === 'auth' ? 'wait' : 'bad'; j.say = e.say || '올리지 못했어요'; redraw(j.o); if (!seen(j.o)) toast(`'${j.name}' 파일을 올리지 못했어요. ${j.say}`); if (e.kind === 'auth') break; }
+      }
+    } finally { running = false; }
+  }
+  /* 버튼을 누른 그 순간에 허락 창을 띄워요 */
+  const allowed = (app, o, next) => Drive.allow().then(next, e => { note[o] = e.say; redraw(o); });
+
+  function remove(app, o, f) {
+    const mine = f.up && (!f.by || f.by === app.me), gone = () => { note[o] = mine ? '지웠어요. 드라이브 휴지통에서 30일 안에 되살릴 수 있어요' : '앱에서 링크를 지웠어요'; put(app, o, f.id, null); };
+    if (!mine) return confirm('링크를 지울까요?', f.up ? `'${f.name}' 파일은 올린 사람만 드라이브에서 지울 수 있어요. 앱에서 링크만 지워요` : `앱에서 '${f.name}' 링크만 지워요. 드라이브에 있는 파일은 그대로예요`, '링크 지우기', gone);
+    confirm('파일을 삭제할까요?', `'${f.name}' 파일이 앱에서 없어지고, 구글 드라이브에서는 휴지통으로 가요`, '삭제하기', () => allowed(app, o, async () => {
+      note[o] = '지우고 있어요'; redraw(o);
+      try { await Drive.trash(Drive.idOf(f.url)); gone(); } catch (e) { note[o] = `지우지 못해서 그대로 뒀어요. ${e.say || ''}`; redraw(o); }
+    }));
+  }
+  const reshare = (app, o, f) => allowed(app, o, async () => {
+    note[o] = '공유하고 있어요'; redraw(o); let bad; try { bad = await give(app, Drive.idOf(f.url)); } catch (e) { note[o] = e.say; return redraw(o); }
+    const cur = now(app, o).find(x => x.id === f.id); if (!cur) return; note[o] = bad ? SHARE[bad] : '이제 상대방도 볼 수 있어요'; const r = rec(cur); delete r.share; put(app, o, f.id, bad ? { ...r, share: bad } : r);
+  });
+
+  /* 링크로 넣는 칸과 이름 고치는 칸 */
+  const input = (label, v, max, more) => h('input', { type: 'text', value: v, maxlength: max, autocomplete: 'off', 'aria-label': label, placeholder: label, ...more });
+  const linkOf = (app, F) => { const url = L.driveUrl(F.url.value); return url && { name: F.name.value.trim() || '예약 파일', url, by: app.me || null, at: Date.now() }; };
+  function linkForm(app, o) {
+    const F = { name: input('이름 (예: 입장권)', '', 60), url: input('구글 드라이브 링크', '', 2000, { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false' }), note: h('p', { class: 'note', role: 'status', hidden: true }) };
+    F.tell = t => { F.note.textContent = t; F.note.hidden = !t; F.url.setAttribute('aria-invalid', String(!!t)); if (t) F.url.focus(); };
+    F.url.addEventListener('input', () => F.tell('')); const shut = () => { delete form(o).link; redraw(o); };
+    const ok = () => { const r = linkOf(app, F); if (!r) return F.tell(F.url.value.trim() ? WRONG : '구글 드라이브 링크를 넣어주세요'); delete form(o).link; note[o] = '링크를 넣었어요'; put(app, o, Store.id(), r); };
+    F.el = h('div', { class: 'filerow' }, F.name, F.url, F.note, h('div', { class: 'two' }, h('button', { class: 'soft', type: 'button', onclick: shut }, '취소'), h('button', { class: 'soft', type: 'button', onclick: ok }, '링크 저장'))); return F;
+  }
+  function nameForm(app, o, f) {
+    const F = { id: f.id, was: f.name, name: input('파일 이름', f.name, 60) }, shut = () => { delete form(o).name; redraw(o); };
+    const ok = () => { const v = F.name.value.trim(), cur = now(app, o).find(x => x.id === f.id); delete form(o).name; if (v && cur && v !== cur.name) put(app, o, f.id, { ...rec(cur), name: v }); else redraw(o); };
+    F.name.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } });
+    F.el = h('div', { class: 'filerow' }, F.name, h('div', { class: 'two' }, h('button', { class: 'soft', type: 'button', onclick: shut }, '취소'), h('button', { class: 'soft', type: 'button', onclick: ok }, '이름 저장'))); return F;
+  }
+
+  /* 파일 목록과 넣기 버튼. 어느 창에서나 같은 모양이에요 */
+  function box(app, o) {
+    const el = h('div', { class: 'filebox', 'data-o': o }), act = (t, f, c) => h('button', { class: 'textlink' + (c || ''), type: 'button', onclick: f }, t);
+    const item = f => { const F = form(o).name; return F && F.id === f.id ? F.el : h('div', { class: 'filerow' },
+      h('div', { class: 'filetop' }, icon('book', 22), h('b', { class: 'grow' }, f.name), h('a', { class: 'soft see', href: f.url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': f.name + ' 보기' }, '보기')),
+      f.share && h('p', { class: 'note', role: 'alert' }, SHARE[f.share] || SHARE.fail),
+      h('div', { class: 'fileacts' }, f.share && (!f.by || f.by === app.me) && mateMail(app) && act('다시 공유하기', () => reshare(app, o, f)), act('이름 고치기', () => { const N = form(o).name = nameForm(app, o, f); redraw(o); N.name.focus(); }), act('삭제', () => remove(app, o, f)))); };
+    const job = j => h('div', { class: 'filerow' }, h('div', { class: 'filetop' }, icon('book', 22), h('b', { class: 'grow' }, j.name)),
+      h('p', { class: j.state === 'up' || j.state === 'wait' && !j.say ? 'dim' : 'note', role: 'status', 'data-job': j.state === 'up' && !j.up && j.id }, j.state === 'up' ? (j.up ? '상대방에게 공유하고 있어요' : `올리고 있어요 ${j.pct}%`) : j.say || (Drive.ready() ? '차례를 기다리고 있어요' : '아직 올리지 않았어요')),
+      j.state !== 'up' && h('div', { class: 'fileacts' }, j.state === 'bad' && act('다시 하기', () => { j.state = 'wait'; j.say = ''; redraw(o); Drive.ready() ? run(app) : allowed(app, o, () => run(app)); }, ' again'), act('빼기', () => { jobs.splice(jobs.indexOf(j), 1); redraw(o); })));
+    el.draw = () => {
+      const keep = document.activeElement, mine = jobs.filter(j => j.o === o && j.uid === (app.store.user || {}).uid), ask = mine.some(j => j.state === 'wait') && !Drive.ready(), F = form(o);
+      el.replaceChildren(...[ask && h('div', { class: 'fileask' }, h('p', null, '구글 드라이브에 올리려면 허락이 필요해요. 이 앱이 올린 파일만 볼 수 있어요'), h('button', { class: 'btn', type: 'button', onclick: () => { note[o] = ''; allowed(app, o, () => { redraw(o); run(app); }); } }, '구글에서 허락하고 올리기')), now(app, o).map(item), mine.map(job), 
+        note[o] && h('p', { class: 'filenote', role: 'status' }, note[o]),
+        h('button', { class: ask ? 'soft wide' : 'btn up', type: 'button', onclick: () => { note[o] = ''; pick(app, o); } }, '사진·파일 넣기'),
+        F.link ? F.link.el : h('button', { class: 'textlink small', type: 'button', onclick: () => { F.link = linkForm(app, o); redraw(o); F.link.name.focus(); } }, '링크로 넣기')].flat().filter(Boolean));
+      if (keep && keep !== document.activeElement && el.contains(keep)) keep.focus({ preventScroll: true });
+    };
+    const keep = document.activeElement; el.draw();   // 상대방이 고쳐서 창을 다시 그려도 적던 칸을 이어서 써요
+    if (keep && el.contains(keep)) queueMicrotask(() => keep.isConnected && keep.focus({ preventScroll: true }));
+    return el;
+  }
+
+  const HELP = '파일은 내 구글 드라이브에 두고, 앱에는 이름과 링크만 저장해요';
+  /* 고치기 창에서 쓰는 칸. 파일은 바로 저장되고, 새 일정이면 일정을 저장할 때 같이 저장돼요 */
+  function editor(app, owner) {
+    const o = owner === 'new' ? 'new-' + Store.id() : owner; if (owner === 'new') held[o] = {};
+    const el = box(app, o), typed = () => { const F = form(o); return !!(F.link && (F.link.url.value.trim() || F.link.name.value.trim())) || !!(F.name && F.name.name.value.trim() !== F.name.was); };
     return {
-      el: box, rows, add, dirty: () => rows.some(dirty),
-      /* 상대방이 고치면 내가 안 건드린 것만 새 내용으로 */
-      watch() {
-        const l = now();
-        for (const r of [...rows]) { const f = l.find(f => f.id === r.id); if (!r.was || dirty(r)) continue; if (!f) drop(r); else { r.was = f; r.name.value = f.name; r.url.value = f.url; } }
-        for (const f of l) if (!rows.some(r => r.id === f.id)) add(f);
-      },
+      el, dirty: () => typed() || !!held[o] && (Object.keys(held[o]).length > 0 || jobs.some(j => j.o === o)), watch: () => el.draw(),
       collect(to) {
-        const ch = {}; let bad = null;
-        for (const r of rows) {
-          if (!dirty(r)) continue; const p = `files/${to || owner}/${r.id}`; if (r.gone) { ch[p] = null; continue; }
-          const url = L.driveUrl(r.url.value); if (!url) { tell(r, r.url.value.trim() ? WRONG : '구글 드라이브 링크를 넣어주세요'); bad = bad || r; continue; }
-          ch[p] = { name: r.name.value.trim() || '예약 파일', url, by: app.me || null, at: Date.now() };
-        }
-        if (bad) { bad.url.focus({ preventScroll: true }); bad.el.scrollIntoView({ block: 'center' }); return null; }
-        return ch;
+        const F = form(o), ch = {}, at = id => `files/${to || o}/${id}`;
+        if (held[o] && jobs.some(j => j.o === o && j.state !== 'no')) { note[o] = '파일을 다 올리거나 뺀 다음 저장해 주세요'; redraw(o); el.scrollIntoView({ block: 'center' }); return null; }
+        if (held[o]) for (const [id, r] of Object.entries(held[o])) ch[at(id)] = r;
+        if (F.name) { const v = F.name.name.value.trim(), cur = now(app, o).find(x => x.id === F.name.id); if (v && cur && v !== cur.name) ch[at(cur.id)] = { ...rec(cur), name: v }; }
+        if (F.link && (F.link.url.value.trim() || F.link.name.value.trim())) { const r = linkOf(app, F.link); if (!r) { F.link.tell(F.link.url.value.trim() ? WRONG : '구글 드라이브 링크를 넣어주세요'); return null; } ch[at(Store.id())] = r; }
+        delete forms[o]; return ch;
       },
     };
   }
-  const HELP = '파일은 구글 드라이브에 두고 링크만 저장해요';
-  /* 예약 파일만 고치는 창 */
-  function edit(app, owner, name, back) {
-    const ed = editor(app, owner); if (!ed.rows.length) ed.add(null);
-    const mount = () => sheet('예약 파일', () => [[h('h2', null, '예약 파일'), h('p', { class: 'how' }, `${name}. ${HELP}`), h('div', { class: 'f' }, ed.el)], h('button', { class: 'btn', onclick: done }, '저장')],
-      { watch: ed.watch, left: () => ed.dirty() && toast('저장하지 않고 닫았어요', '이어서 고치기', mount) });
-    const done = () => { const ch = ed.collect(); if (!ch) return; if (Object.keys(ch).length) { const undo = Edit.save(app, ch); toast('예약 파일을 저장했어요', '되돌리기', undo); } back(); };
-    mount();
-  }
-  const row = (app, owner, name, l, back) => h('div', { class: 'info' }, h('dt', null, '예약 파일'), h('dd', null, l.length ? list(l) : h('p', { class: 'dim' }, '아직 안 넣었어요'), h('button', { class: 'textlink', onclick: () => edit(app, owner, name, back) }, l.length ? '링크 고치기' : '링크 넣기')));
+  const row = (app, owner) => h('div', { class: 'info' }, h('dt', null, '예약 파일'), h('dd', null, box(app, owner)));
+  const innRow = l => h('div', { class: 'info' }, h('dt', null, '숙소 예약 파일'), h('dd', null, list(l)));
 
   /* 전체 탭의 예약 파일 모아보기: 날짜순, 오늘 쓸 것은 맨 위 */
   function all(app, today) {
@@ -67,7 +145,9 @@
     const gone = t.removed.filter(e => e.files).map(e => ({ l: e.files, name: `${L.md(e.day)} ${e.name}` }));
     const part = (title, rs, cls) => rs.length > 0 && h('section', { class: 'acity' + (cls || '') }, h('h2', { class: 'label' }, title), h('div', { class: 'group gather' }, rs.map(r => h('div', null, r.go ? h('button', { class: 'at', onclick: r.go }, h('span', { class: 'grow' }, r.name), icon('right')) : h('p', { class: 'at' }, r.name), list(r.l)))));
     const out = [part('오늘 쓸 파일', rows.filter(r => r.d === today), ' todayfiles'), ...ds.filter(d => d !== today).map(d => part(head(d), rows.filter(r => r.d === d))), part('뺀 일정', gone)].filter(Boolean);
-    return out.length ? out : [h('p', { class: 'rest nospot' }, '아직 넣은 파일이 없어요. 일정을 눌러 고치기에서 구글 드라이브 링크를 넣어주세요')];
+    return out.length ? out : [h('p', { class: 'rest nospot' }, '아직 넣은 파일이 없어요. 일정을 눌러 사진이나 파일을 넣어주세요')];
   }
-  window.Files = { button, editor, edit, row, all, HELP };
+  const busy = () => running;
+  addEventListener('beforeunload', e => { if (busy()) e.preventDefault(); });
+  window.Files = { button, editor, row, innRow, all, busy, HELP };
 })();

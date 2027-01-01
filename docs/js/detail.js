@@ -49,7 +49,7 @@
         e.fly ? h('div', { class: 'ticket big' }, Fly.face({ ...e, id })) : [h('p', { class: 'kind' }, icon(e.kind), (at.no ? at.no + '번 · ' : '') + e.time + ' · ' + (e.kind === '밥집' ? L.mealName(t, e) : e.kind)), h('h2', null, L.isDiner(e) && [Spots.tag('식당'), ' '], e.name)],
         h('button', { class: 'packrow', role: 'checkbox', 'aria-checked': String(done), onclick: () => app.set('done/' + id, done ? null : true) }, h('span', { class: 'check' + (done ? ' on' : '') }, h('i', null, icon('check', 18))), h('b', null, '다녀왔어요')),
         h('dl', null,
-          (e.files || e.fly) && Files.row(app, id, e.name, e.files || [], () => event(app, id)), e.innFiles && Files.row(app, e.inn, t.stays[e.inn].label || t.stays[e.inn].name, e.innFiles, () => event(app, id)),
+          Files.row(app, id), e.innFiles && Files.innRow(e.innFiles),
           e.spots && row('여기서 할 것', Spots.list(app, { ...e, id }, () => event(app, id))), tips(app, id), e.note && row(e.kind === '관광' ? '내 메모' : '메모', para(e.note)),
           e.inn && [row(e.leave ? '출발하는 숙소' : '숙소', h('p', { class: 'strong' }, t.stays[e.inn].label || t.stays[e.inn].name), innUrl(app, e.inn) && link(innUrl(app, e.inn), '숙소까지 길찾기', 'textlink')), inn(app, e.inn, () => event(app, id))],
           at.guess && row('임시 위치', h('p', null, '정확한 위치가 아니라 근처에 표시했어요')),
@@ -65,7 +65,7 @@
         Edit.who(app, e) && h('p', { class: 'foot' }, (e.added ? '넣은 사람과 시간: ' : '바꾼 사람과 시간: ') + Edit.who(app, e)),
         h('div', { class: 'two' }, text('고치기', () => e.fly ? Fly.edit(app, id) : Edit.open(app, id), 'soft'), text('다른 날로 옮기기', () => Edit.move(app, id), 'soft')),
         h('div', { class: 'two bare' }, text('일정에서 빼기', () => Edit.remove(app, id), 'soft'), e.fly ? text('지도 위치 고치기', () => Edit.open(app, id), 'soft') : text(photo ? '사진 바꾸기' : '내 사진 넣기', () => Art.pick(app, id), 'soft'), photo && !e.fly && text('사진 지우기', () => app.set('photo/' + id, null), 'soft'))],
-      at.url ? link(at.url, '길찾기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];
+      at.url ? link(at.url, '구글 지도에서 길찾기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];
     }, { live: true });
   }
   function code(app, id, after) {

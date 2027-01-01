@@ -18,6 +18,8 @@
     },
     write: (path, v) => db.ref('live/' + path).set(v),
     login() { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return auth.signInWithPopup(p); },
+    /* 드라이브 허락. 이 앱이 만든 파일만 보는 권한만 더 받고, 토큰은 돌려주기만 하고 저장하지 않아요 */
+    driveToken() { const p = new firebase.auth.GoogleAuthProvider(), u = auth.currentUser; if (!u) return Promise.reject({ code: 'no-user' }); p.addScope('https://www.googleapis.com/auth/drive.file'); p.setCustomParameters({ login_hint: u.email || '' }); return u.reauthenticateWithPopup(p).then(r => r.credential && r.credential.accessToken); },
     logout: () => auth.signOut(),
     sleep: () => db.goOffline(), wake: () => db.goOnline(),
   };

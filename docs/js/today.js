@@ -19,8 +19,9 @@
       t && h('div', { class: 'cta' }, h('button', { class: 'btn', onclick: () => Detail.todo(app, t.id) }, '어떻게 하는지 보기'))];
   }
 
-  function hero(app, day, n) {
+  function hero(app, day, n, air) {
     const date = `${L.longDate(day)} · ${L.place(app.trip.days[day])}`;
+    if (!n && air) return h('section', { class: 'hero' }, h('p', { class: 'over' }, date), h('h1', null, `${air.fly.to} 가는 중`), h('p', { class: 'sub' }, `${L.md(air.fly.land)} ${air.fly.arr} ${air.fly.to} 도착 (현지 시간)`));
     if (!n) return h('section', { class: 'hero' }, h('p', { class: 'over' }, date), h('h1', null, '오늘 일정이 끝났어요'), h('p', { class: 'sub' }, '수고했어요'));
     const e = n.event, w = L.what(app.trip, e), night = e.kind === '호텔' && !n.clock;
     const first = e.stale && e.prev ? '이동시간 다시 확인' : lines(e.way)[0];
@@ -34,14 +35,14 @@
   /* 큰 버튼은 다른 탭처럼 맨 아래 한 자리에 */
   function cta(app, e) {
     const url = MapView.info(app, e).url;
-    return h('div', { class: 'cta' }, url ? mapLink(url, '길찾기') : h('button', { class: 'btn', onclick: () => Detail.event(app, e.id) }, '자세히 보기'));
+    return h('div', { class: 'cta' }, url ? mapLink(url, '구글 지도에서 길찾기') : h('button', { class: 'btn', onclick: () => Detail.event(app, e.id) }, '자세히 보기'));
   }
 
   function during(app, day, now) {
     const t = app.trip, n = L.nextEvent(t, day, now, app.done), minute = Math.floor(now / 60000) * 60000, no = MapView.numbers(app, day), st = L.startOf(t, day);
     const l = L.eventsOf(t, day), sight = n && l.slice(Math.max(0, l.findIndex(e => e.id === n.event.id))).find(e => e.kind === '관광' && !app.done[e.id]);
     return [
-      hero(app, day, n),
+      hero(app, day, n, L.flying(t, day, now)),
       sight && sight.spots && h('section', { class: 'sight' }, h('h2', { class: 'label' }, '다음 관광지'), h('div', { class: 'group gather' },
         h('div', null, h('button', { class: 'at', onclick: () => Detail.event(app, sight.id) }, h('span', { class: 'grow' }, `${sight.time} ${sight.name}`), icon('right')), Spots.list(app, sight)))),
       h('section', null, h('h2', { class: 'label' }, '오늘 일정'),

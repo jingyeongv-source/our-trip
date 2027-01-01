@@ -1,24 +1,13 @@
-# 개인정보: 절대 GitHub에 올리지 않아요
+# 앱 화면(docs)만 올려요. 나머지는 새 파일이 생겨도 전부 막아요.
+/*
+!/.gitignore
+!/docs/
+# 혹시 docs 안에 들어가도 막을 것
 *.xlsx
 *.xls
 *.xlsm
 *.csv
-~$*
-trip_data.json
-app_source.html
-private/
+*.json
 *.private.*
 *secret*
 .env*
-serviceAccount*.json
-database.rules.json
-# 도구
-node_modules/
-.firebase/
-*.log
-.claude/
-__pycache__/
-Thumbs.db
-desktop.ini
-# 내 컴퓨터에서만 쓰는 도구
-tools/

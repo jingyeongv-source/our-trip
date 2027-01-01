@@ -1,7 +1,7 @@
 /* '일정' 화면: 날짜를 옆으로 넘겨 보기 */
 (function () {
   const { h, icon, sheet, close, toast, ask, choose } = UI, L = Logic;
-  let day = null, dir = 0;
+  let day = null, dir = 0, mode = 'list', why = null;
   const WD = ['일', '월', '화', '수', '목', '금', '토'];
 
   function add(app, d) {
@@ -21,14 +21,25 @@
   }
   window.Plan = {
     enter(app, now) { const p = L.phase(app.trip, now), ds = Object.keys(app.trip.days).sort(); if (!day || !app.trip.days[day]) day = p.day || (p.mode === 'after' ? ds[ds.length - 1] : ds[0]); },
-    after(main) { const s = main.querySelector('.days'), on = s && s.querySelector('.on'); if (on) s.scrollLeft = on.offsetLeft - (s.clientWidth - on.offsetWidth) / 2; },
+    after(app, main) {
+      const on = mode === 'map' && !why, top = main.querySelector('.top'); document.body.classList.toggle('mapmode', on); if (on) scrollTo(0, 0);
+      MapView.sync(app, day, on ? top.getBoundingClientRect().bottom : null); Plan.middle(main);
+    },
+    leave(app) { document.body.classList.remove('mapmode'); MapView.sync(app, day, null); },
+    middle(main) { const s = main.querySelector('.days'), on = s && s.querySelector('.on'); if (on) s.scrollLeft = on.offsetLeft - (s.clientWidth - on.offsetWidth) / 2; },
     move(app, n) { const ds = Object.keys(app.trip.days).sort(), i = ds.indexOf(day) + n; if (ds[i]) { day = ds[i]; dir = n; app.draw(); scrollTo(0, 0); } },
     view(app) {
       const t = app.trip, ds = Object.keys(t.days).sort(), list = L.eventsOf(t, day), out = t.removed.filter(e => e.day === day).length, d = dir; dir = 0;
-      return [
+      why = mode === 'map' ? MapView.why(app) : null;
+      const sw = (m, name) => h('button', { 'aria-pressed': String(mode === m), onclick: () => { mode = m; app.draw(); scrollTo(0, 0); } }, name);
+      const head = h('div', { class: 'modes' }, h('div', { class: 'seg', role: 'group', 'aria-label': '보는 방법' }, sw('list', '목록'), sw('map', '지도')));
+      const strip =
         h('header', { class: 'top' }, h('div', { class: 'days', role: 'group', 'aria-label': '날짜' }, ds.map(x =>
           h('button', { class: x === day ? 'on' : '', 'aria-pressed': String(x === day), 'aria-label': L.longDate(x), onclick: () => Plan.move(app, ds.indexOf(x) - ds.indexOf(day)) },
-            h('span', null, WD[new Date(x + 'T00:00:00Z').getUTCDay()]), h('b', null, +x.slice(8)))))),
+            h('span', null, WD[new Date(x + 'T00:00:00Z').getUTCDay()]), h('b', null, +x.slice(8))))));
+      if (mode === 'map' && !why) return [head, strip];
+      return [head, strip,
+        why && h('div', { class: 'mapnote', role: 'status' }, h('p', null, why.text + (app.store.live.map ? '. 대신 목록을 보여드려요' : '')), why.btn && h('button', { class: 'textlink', onclick: why.act }, why.btn)),
         h('div', { class: 'pager' + (d > 0 ? ' from-right' : d < 0 ? ' from-left' : '') },
           h('div', { class: 'title' }, h('p', { class: 'over' }, L.longDate(day)), h('h1', null, L.place(t.days[day]))),
           h('section', null, h('ol', { class: 'group' }, list.map(e => {

@@ -7,7 +7,7 @@
   const now = () => fixed || Date.now();
   const TABS = [['today', '오늘'], ['plan', '일정'], ['book', '예약'], ['money', '경비'], ['more', '더보기']];
   let tab = 'today';
-  const app = window.App = { store: S, set: S.set, draw };
+  const app = window.App = { store: S, set: S.set, draw, now, get offline() { return offline; } };
   const main = h('main'), nav = h('nav', { 'aria-label': '메뉴' }, TABS.map(([id, name]) => h('button', { 'data-t': id, onclick: () => go(id) }, icon(id, 25), h('span', null, name))));
   const ENTER = { plan: () => Plan.enter(app, now()), money: () => Money.enter(app, now()) };
   const VIEW = { today: () => Today(app, now()), plan: () => Plan.view(app), book: () => Book(app, now()), money: () => Money(app, now()), more: () => More(app, now()) };
@@ -28,13 +28,13 @@
   }
   function draw() {
     const ready = S.state === 'ready' && S.trip;
-    nav.hidden = !ready;
+    nav.hidden = !ready; if (!ready) { MapView.box.hidden = true; document.body.classList.remove('mapmode'); }
     if (!ready) { if (UI.isOpen()) UI.close(); return main.replaceChildren(gate()); }
     app.raw = S.trip; app.trip = L.merge(S.trip, S.live); app.done = S.live.done || {}; app.packed = S.live.pack || {};
     app.me = (Object.entries(S.trip.members || {}).find(([, m]) => S.user && m.email === S.user.email) || [])[0];
     nav.childNodes.forEach(b => { const on = b.dataset.t === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     const off = offline && h('p', { class: 'offline', role: 'status' }, S.pending ? `인터넷이 없어요. 적은 내용 ${S.pending}개는 연결되면 저장돼요` : '인터넷이 없어요. 저장된 내용을 보여드려요');
-    main.replaceChildren(...[off, ...VIEW[tab]()].filter(Boolean)); tab === 'plan' && Plan.after(main);
+    main.replaceChildren(...[off, ...VIEW[tab]()].filter(Boolean)); tab === 'plan' ? Plan.after(app, main) : Plan.leave(app);
   }
   // 잠깐 끊긴 건 알리지 않아요
   let offline = false, ot;
@@ -43,9 +43,9 @@
     else if (!offline && !ot) ot = setTimeout(() => { ot = 0; offline = true; draw(); }, navigator.onLine ? 4000 : 300);
   }
   S.onReject = () => toast('저장할 권한이 없어요'); S.onFull = () => toast('휴대폰 저장 공간이 부족해요');
-  document.body.append(main, nav);
+  document.body.append(main, MapView.box, nav);
   S.subscribe(() => { net(); draw(); UI.refresh(); });
-  addEventListener('offline', () => window.BACKEND && BACKEND.sleep()); addEventListener('online', () => window.BACKEND && BACKEND.wake());
+  addEventListener('offline', () => { window.BACKEND && BACKEND.sleep(); draw(); }); addEventListener('online', () => { window.BACKEND && BACKEND.wake(); draw(); });
   if (window.BACKEND) S.start(window.BACKEND); else { S.state = 'setup'; draw(); }
 
   let last = Math.floor(now() / 60000);

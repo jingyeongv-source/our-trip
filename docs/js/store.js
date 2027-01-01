@@ -46,7 +46,7 @@
   S.id = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   S.subscribe = f => subs.push(f);
   S.login = () => { S.error = ''; return backend.login().catch(e => { S.error = /popup-closed|cancelled/.test(e.code || '') ? '' : /network/.test(e.code || '') ? '인터넷 연결을 확인해 주세요' : /popup-blocked/.test(e.code || '') ? '팝업이 막혔어요. 브라우저에서 팝업을 허용해 주세요' : '로그인이 안 됐어요 (' + (e.code || '알 수 없음') + ')'; emit(); }); };
-  S.logout = async () => { wipe(); clearOut(); localStorage.removeItem('trip-uid'); await backend.logout(); S.user = null; S.state = 'login'; emit(); };
+  S.logout = async () => { wipe(); clearOut(); Object.keys(localStorage).filter(k => k.startsWith('trip-')).forEach(k => localStorage.removeItem(k)); await backend.logout(); S.user = null; S.state = 'login'; emit(); };
   S.start = function (b) {
     backend = b;
     for (const k of Object.keys(localStorage)) if (k.startsWith(OUT)) { const e = get(k); if (e) { out[k.slice(OUT.length)] = e; last = Math.max(last, e.n); } }

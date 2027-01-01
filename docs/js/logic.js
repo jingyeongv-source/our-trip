@@ -11,6 +11,12 @@
     return Object.entries(trip.events).filter(([, e]) => e.day === day)
       .map(([id, e]) => ({ id, ...e })).sort((a, b) => a.min - b.min || (a.id < b.id ? -1 : 1));
   }
+  /* 아침에 출발하는 곳: 전날 밤에 묵은 호텔. 여행 첫날은 없어요 */
+  function startOf(trip, day) {
+    const prev = Object.keys(trip.days).sort().filter(d => d < day).pop(); if (!prev) return null;
+    const e = eventsOf(trip, prev).filter(e => e.kind === '호텔').pop(), stay = trip.days[prev].stay, s = trip.stays[stay], own = e && e.mod && (e.added || e.swap || e.mod.name);
+    return e || s ? { id: 'start', name: e ? e.name : s.name, kind: '호텔', pos: e && e.pos, event: e && e.id, stay: own ? null : s && stay, moved: !!own } : null;
+  }
   function mealName(trip, e) {
     const f = trip.food.find(f => f.day === e.day && f.name === e.name && f.rank === '1순위');
     if (f) return f.meal;
@@ -91,6 +97,11 @@
       x.stale = mine ? o.wayFor !== x.sig : x.sig !== (was[id] || '-') + '>' + id || !!(x.mod.time && /\d\d:\d\d/.test(x.way || ''));
       if (x.stale) delete x.way;
     }
+    // 묵는 호텔을 바꾸면 다음 날 첫 일정까지의 이동시간도 다시 봐야 해요
+    for (const d of Object.keys(trip.days)) {
+      const s = startOf({ days: trip.days, stays: trip.stays, events }, d), f = s && s.moved && eventsOf({ events }, d)[0], x = f && events[f.id];
+      if (x && !x.added && !x.mod.way) { x.stale = true; delete x.way; }
+    }
     const food = trip.food.map(f => {
       if (f.rank !== '1순위') return f; const r = Object.entries(trip.events).find(([, e]) => e.day === f.day && e.name === f.name); if (!r) return f;
       const x = events[r[0]]; if (!x || x.swap) return null;
@@ -129,6 +140,6 @@
   const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
   const longDate = d => +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일 ' + WD[new Date(d + 'T00:00:00Z').getUTCDay()] + '요일';
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
-  root.Logic = { eventsOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

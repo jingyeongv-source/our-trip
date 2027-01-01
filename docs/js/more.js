@@ -16,7 +16,7 @@
       map ? Detail.link(map, '지도 열기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];
     }, { live: true });
   }
-  const stays = app => choose({ title: '어느 숙소인가요?', options: Object.entries(app.trip.stays).map(([id, s]) => ({ value: id, label: `${s.name} (${s.when})`, icon: '호텔' })), pick: id => stay(app, id) });
+  const showStay = stay, stays = app => choose({ title: '어느 숙소인가요?', options: Object.entries(app.trip.stays).map(([id, s]) => ({ value: id, label: `${s.name} (${s.when})`, icon: '호텔' })), pick: id => stay(app, id) });
 
   function sos(app) {
     sheet('비상 전화', () => {
@@ -52,7 +52,7 @@
     sheet('계정', () => [[h('h2', null, '로그아웃할까요?'), h('p', { class: 'how' }, app.store.pending ? `아직 저장되지 않은 내용이 ${app.store.pending}개 있어요. 지금 로그아웃하면 사라져요` : '이 휴대폰에 저장된 여행 내용도 지워져요. 다시 로그인하면 볼 수 있어요')],
       [h('button', { class: 'btn plain', onclick: () => { close(); app.store.logout(); } }, '로그아웃'), h('button', { class: 'quiet', onclick: close }, '취소')]]);
   }
-  window.More = function (app, now) {
+  window.More = Object.assign(function (app, now) {
     const t = app.trip, p = L.phase(t, now), id = p.day ? t.days[p.day].stay : t.days[Object.keys(t.days).sort()[0]].stay, s = t.stays[id];
     const row = (name, side, f) => h('button', { class: 'menu', onclick: f }, h('span', { class: 'grow' }, name), side && h('small', null, side), icon('right'));
     const P = Object.keys(t.pack), got = P.filter(k => app.packed[k] != null ? app.packed[k] : t.pack[k].done).length;
@@ -61,5 +61,5 @@
       h('section', null, h('div', { class: 'group' }, row('바꾼 일정', Edit.list(app).length ? Edit.list(app).length + '개' : '', () => Edit.all(app)), row('숙소 주소', '', () => stays(app)), row('비상 전화', '', () => sos(app)), row('준비물', `${got}/${P.length}`, () => pack(app)), row('교통표', '', () => rides(app)), row('지도 키', app.store.live.mapsKey ? '넣었어요' : '', () => MapView.keyIn(app)), row('환율', `1유로 ${won(+t.rates.EUR)}`, () => rates(app)))),
       h('section', null, h('div', { class: 'group' }, row('로그아웃', '', () => account(app)))),
       s && h('div', { class: 'cta' }, h('button', { class: 'btn', onclick: () => stay(app, id) }, '주소 크게 보기'))];
-  };
+  }, { stay: showStay });
 })();

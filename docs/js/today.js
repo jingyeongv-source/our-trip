@@ -38,11 +38,11 @@
   }
 
   function during(app, day, now) {
-    const t = app.trip, n = L.nextEvent(t, day, now, app.done), minute = Math.floor(now / 60000) * 60000, no = MapView.numbers(app, day);
+    const t = app.trip, n = L.nextEvent(t, day, now, app.done), minute = Math.floor(now / 60000) * 60000, no = MapView.numbers(app, day), st = L.startOf(t, day);
     return [
       hero(app, day, n),
       h('section', null, h('h2', { class: 'label' }, '오늘 일정'),
-        h('ol', { class: 'line2' }, L.eventsOf(t, day).map(e => {
+        h('ol', { class: 'line2' }, st && Plan.from(app, st), L.eventsOf(t, day).map(e => {
           const next = !!n && n.event.id === e.id;
           return Plan.row(app, e, no[e.id], next, !next && L.instant(day, e.min) < minute);
         }).flat().filter(Boolean))),

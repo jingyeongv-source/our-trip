@@ -188,8 +188,8 @@
     const o = spread(ps, full ? { l: ox + 4, r: ox + cw - 4, t: oy + 4, b: oy + ch - 24 } : { l: ox + 2, r: ox + cw - 2, t: oy + 2, b: oy + ch - 24 }, btn);
     l.el.replaceChildren(...shown.flatMap((p, i) => {
       const a = ps[i], b = o[i], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy), at = (x, y) => `left:${x}px;top:${y}px`;
-      const btn = h('button', { class: 'pin' + (p.guess ? ' guess' : '') + (p.e.id === focus ? ' on' : ''), 'data-id': p.e.id, 'data-k': p.e.kind, 'aria-label': `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}${p.guess ? ' 임시 위치' : ''}`, style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
-        onclick: () => full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id) }, h('span', null, p.no), p.guess && h('i', null, '임시 위치'));
+      const btn = h('button', { class: 'pin' + (p.start ? ' from' : '') + (p.guess ? ' guess' : '') + (p.e.id === focus ? ' on' : ''), 'data-id': p.e.id, 'data-k': p.e.kind, 'aria-label': (p.start ? `출발하는 호텔 ${p.e.name}` : `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}`) + (p.guess ? ' 임시 위치' : ''), style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
+        onclick: () => p.start ? full ? Plan.hotel(app, p.e) : Plan.top() : full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id) }, h('span', null, p.start ? icon('호텔', 18) : p.no), p.guess && h('i', null, '임시 위치'));
       google.maps.OverlayView.preventMapHitsFrom(btn);
       return [d > 6 && h('i', { class: 'lead', style: `${at(b.x, b.y)};width:${d}px;transform:rotate(${Math.atan2(dy, dx)}rad)` }), d > 6 && h('i', { class: 'spot', style: at(a.x, a.y) }), btn];
     }).filter(Boolean), ...(me ? [(q => h('i', { class: 'me', 'aria-label': '내 위치', style: `left:${q.x}px;top:${q.y}px` }))(px(me))] : []));
@@ -216,7 +216,8 @@
     if (w) { note.replaceChildren(h('p', null, w.text), ...(w.btn ? [h('button', { class: 'textlink', onclick: w.act }, w.btn)] : [])); return; }
     if (state === 'idle') { tools.replaceChildren(h('p', null, '지도를 불러오고 있어요')); return open(); }
     if (state !== 'ready' || !canvas.clientWidth) return;
-    const { on } = points(app, day), city = center(on), far = on.length - city.length;
+    const { on } = points(app, day), st = L.startOf(app.trip, day); if (st && st.pos) on.unshift({ e: st, lat: st.pos.lat, lng: st.pos.lng, guess: !!st.pos.guess, start: true });
+    const city = center(on), far = on.length - city.length;
     shown = on; lines.forEach(x => x.setMap(null));
     const dot = { icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: css('--route'), strokeWeight: 3, scale: 2 }, offset: '0', repeat: '11px' };
     lines = routes(app, day, on).map(l => new google.maps.Polyline({ map, path: l.map(p => ({ lat: p.lat, lng: p.lng })), strokeOpacity: 0, clickable: false, icons: [dot] }));
@@ -265,7 +266,7 @@
     /* 지도와 일정이 같이 쓰는 번호. 지도 데이터가 없으면 순서대로 매겨요 */
     numbers(a, d) { const l = a.store.live.map ? points(a, d).on.map(p => p.e) : L.eventsOf(a.trip, d); return Object.fromEntries(l.map((e, i) => [e.id, i + 1])); },
     /* url: 길찾기, route: 바로 앞 일정에서 출발하는 길찾기 */
-    info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev]) }; },
+    info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev] || L.startOf(a.trip, e.day)) }; },
     sync(a, d) { app = a; if (d !== day) { day = d; whole = false; } paint(); },
     focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.id === id)); },
     follow, expand,

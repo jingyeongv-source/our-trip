@@ -150,7 +150,7 @@ body.onmap { overflow: hidden; } body.onmap main { height: 100vh; height: 100dvh
 .line2 > li { position: relative; padding: 8px 0 8px 64px; }
 .line2 > li::before { content: ''; position: absolute; left: 31px; top: 0; bottom: 0; width: 2px; background: var(--line); }
 .when { position: absolute; left: 0; top: 22px; width: 64px; display: flex; flex-direction: column; align-items: center; } .time { color: var(--dim); background: var(--card); font-size: 16px; font-weight: 500; line-height: 22px; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.no, .dot { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--k); color: var(--kt); box-shadow: 0 0 0 3px var(--card); transition: transform .2s; }
+.no, .dot, .bed { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--k); color: var(--kt); box-shadow: 0 0 0 3px var(--card); transition: transform .2s; }
 .dot { width: 12px; height: 12px; margin: 8px 0; background: var(--accent); }
 .stop.on .no { transform: scale(1.18); }
 .card { display: flex; gap: 14px; align-items: center; width: 100%; min-height: 76px; padding: 16px; border-radius: 16px; background: var(--lift); box-shadow: var(--soft); transition: transform .15s; } .card:active { transform: scale(.985); }

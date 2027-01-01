@@ -83,6 +83,12 @@
           h('span', { class: 'grow' }, next && h('em', null, '다음 일정'), h('b', null, e.name), h('small', null, h('span', null, e.kind), b && h('span', { class: 'badge ' + (b[1] || '') }, b[0])), by && h('small', { class: 'who' }, by))))];
   }
 
+  /* 하루의 첫 줄: 전날 묵은 호텔 */
+  const hotel = (app, s) => s.stay ? More.stay(app, s.stay) : Detail.event(app, s.event);
+  const from = (app, s) => h('li', { class: 'stop from', 'data-id': 'start', 'data-k': '호텔' },
+    h('div', { class: 'when' }, h('span', { class: 'bed', role: 'img', 'aria-label': '호텔' }, icon('호텔', 18)), h('span', { class: 'time' }, '출발')),
+    h('button', { class: 'card', onclick: () => hotel(app, s) }, h('span', { class: 'grow' }, h('b', null, s.name), h('small', null, '호텔에서 하루를 시작해요'))));
+
   function setActive(id) {
     active = id;
     body.querySelectorAll('.stop.on').forEach(x => x.dataset.id !== id && x.classList.remove('on'));
@@ -122,19 +128,20 @@
     /* 오늘 화면도 같은 카드를 써요 */
     row(app, e, no, next, past) { lastApp = app; return card(app, e, no, true, next, past); },
     /* 지도 쪽에서 뒤로 가기 등으로 상태가 바뀌면 목록판도 맞춰요 */
+    from, hotel,
     lowered(x) { if (x !== low) { low = x; place(true); } },
     top() { list.scrollTo({ top: 0, behavior: 'smooth' }); },
     /* 고친 일정을 화면에 보여줘요 */
     show(id, d) { if (!root.isConnected) return; if (d !== day) go(d); if (low) turn(false); setTimeout(() => reveal(id), 60); },
     view(app) {
       lastApp = app;
-      const t = app.trip, ds = Object.keys(t.days).sort(), D = t.days[day], evs = L.eventsOf(t, day), no = MapView.numbers(app, day), out = t.removed.filter(e => e.day === day).length;
+      const t = app.trip, ds = Object.keys(t.days).sort(), D = t.days[day], evs = L.eventsOf(t, day), st = L.startOf(t, day), no = MapView.numbers(app, day), out = t.removed.filter(e => e.day === day).length;
       const ph = L.phase(t, app.now()), nx = ph.day === day && L.nextEvent(t, day, app.now(), app.done), where = L.place(D);
       title.replaceChildren(h('h1', null, `${D.city || where} 여행 일정`), h('p', null, `${ds[0].replace(/-/g, '.')} - ${ds[ds.length - 1].slice(5).replace('-', '.')}`));
       const moved = days.dataset.day !== day; days.dataset.day = day;
       days.replaceChildren(...ds.map((x, i) => h('button', { class: x === day ? 'on' : '', 'aria-pressed': String(x === day), 'aria-label': L.longDate(x), onclick: () => go(x) }, `Day ${i + 1}`)));
       const s = slide; slide = 0;
-      body.replaceChildren(...[h('h2', { class: 'dayhead' }, `Day ${ds.indexOf(day) + 1} `, h('span', null, `${+day.slice(5, 7)}.${+day.slice(8)}/${WD[new Date(day + 'T00:00:00Z').getUTCDay()]}${where.includes('→') ? ' · ' + where : ''}`)), h('ol', { class: 'line2' + (s > 0 ? ' from-right' : s < 0 ? ' from-left' : '') }, evs.map((e, i) => card(app, e, no[e.id], !i, nx && nx.event.id === e.id)).flat().filter(Boolean)),
+      body.replaceChildren(...[h('h2', { class: 'dayhead' }, `Day ${ds.indexOf(day) + 1} `, h('span', null, `${+day.slice(5, 7)}.${+day.slice(8)}/${WD[new Date(day + 'T00:00:00Z').getUTCDay()]}${where.includes('→') ? ' · ' + where : ''}`)), h('ol', { class: 'line2' + (s > 0 ? ' from-right' : s < 0 ? ' from-left' : '') }, st && from(app, st), evs.map((e, i) => card(app, e, no[e.id], !i && !st, nx && nx.event.id === e.id)).flat().filter(Boolean)),
         D.must && h('section', { class: 'must' }, h('div', { class: 'pair' }, h('h2', null, '꼭 지킬 시간'), h('button', { class: 'textlink', onclick: () => Edit.must(app, day) }, '고치기')),
           t.check[day] && h('p', { class: 'strong' }, '일정이 바뀌었어요. 확인해 주세요'), D.must.split(/, (?=\d\d:\d\d)/).map(x => h('p', null, x))),
         out > 0 && h('div', { class: 'after' }, h('button', { class: 'quiet', onclick: () => removed(app, day) }, `뺀 일정 ${out}개 보기`))].filter(Boolean));

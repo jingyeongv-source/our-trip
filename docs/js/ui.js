@@ -48,7 +48,7 @@
   function sheet(title, render, opt) {
     opt = opt || {};
     if (cur) {
-      Object.assign(cur, { render, live: !!opt.live, watch: opt.watch });
+      Object.assign(cur, { render, live: !!opt.live, watch: opt.watch, left: opt.left });
       cur.box.setAttribute('aria-label', title); paint();
       const b = cur.box.querySelector('.sheet-body'); b.classList.remove('swap'); b.offsetHeight; b.classList.add('swap');
       if (!cur.box.contains(document.activeElement)) cur.box.focus({ preventScroll: true });
@@ -76,11 +76,12 @@
     const vv = window.visualViewport, fit = () => { const k = Math.max(0, innerHeight - vv.height - vv.offsetTop); wrap.style.paddingBottom = k > 80 ? k + 'px' : ''; box.style.maxHeight = k > 80 ? vv.height - 12 + 'px' : ''; };
     if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 
-    cur = { box, render, live: !!opt.live, watch: opt.watch, end() {
-      cur = null; document.removeEventListener('keydown', key); document.body.classList.remove('locked');
+    cur = { box, render, live: !!opt.live, watch: opt.watch, left: opt.left, end() {
+      const left = cur.left; cur = null; document.removeEventListener('keydown', key); document.body.classList.remove('locked');
       if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
       wrap.classList.remove('on'); wrap.style.pointerEvents = 'none'; setTimeout(() => wrap.remove(), 320);
       if (back && back.isConnected) back.focus({ preventScroll: true });
+      left && left();   // 저장하지 않고 닫았을 때 알려줄 것
     } };
     paint();
     document.body.append(wrap); document.body.classList.add('locked'); document.addEventListener('keydown', key);
@@ -142,5 +143,5 @@
     const t = h('div', { class: 'toast', role: 'status' }, h('span', null, msg), label && h('button', { onclick: () => { t.remove(); act(); } }, label));
     document.body.append(t); tt = setTimeout(() => t.remove(), label ? 8000 : 4000);
   }
-  window.UI = { h, icon, sheet, close, toast, refresh, ask, choose, keypad, fold, opened, isOpen: () => !!cur, freeze() { if (cur) { cur.live = false; cur.watch = null; } } };
+  window.UI = { h, icon, sheet, close, toast, refresh, ask, choose, keypad, fold, opened, isOpen: () => !!cur, freeze() { if (cur) { cur.live = false; cur.watch = cur.left = null; } } };
 })();

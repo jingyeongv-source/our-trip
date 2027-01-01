@@ -82,6 +82,7 @@
      새 지도를 만들지 않고, 이미 불러온 지도를 잠깐 이 창으로 옮겨서 써요 */
   let P = null;
   function picker(o) {
+    app = o.app;   // 일정 탭을 한 번도 안 열고 고칠 때도 있어요
     const c = h('div', { class: 'pickmap' }), msg = h('div', { class: 'mapnote' }), el = h('div', { class: 'pickbox' }, c, msg);
     const me = { c, msg, old: o.old, near: o.near, pos: o.pos, take(q) { me.pos = { lat: q.lat(), lng: q.lng() }; layer.draw(); o.pick(me.pos); },
       view() { const v = me.pos || me.near; if (v) { map.setZoom(me.pos ? 16 : 13); map.setCenter({ lat: v.lat, lng: v.lng }); } } };

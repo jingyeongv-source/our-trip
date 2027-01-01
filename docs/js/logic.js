@@ -142,7 +142,7 @@
     for (const d of Object.keys(days)) days[d].must0 = trip.days[d].must;
     const spend = Object.entries(live.spend || {}).filter(([, s]) => s && s.day && s.amt).map(([id, s]) => ({ id, ...s }))
       .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.ts || 0) - (a.ts || 0));
-    return { ...trip, days, events, removed, food, moves, lost, check, spend, todos: over(trip.todos, live.todo), stays, sos: over(trip.sos, live.sos), rates: { ...trip.rates, ...(live.rates || {}) } };
+    return { ...trip, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos: over(trip.todos, live.todo), stays, sos: over(trip.sos, live.sos), rates: { ...trip.rates, ...(live.rates || {}) } };
   }
   /* '꼭 지킬 시간'에 나오는 일정인지 */
   function related(must, e) {

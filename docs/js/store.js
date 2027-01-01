@@ -26,12 +26,15 @@
   function flush() {
     if (!S.online || !S.user || !S.trip) return;
     for (const [path, e] of Object.entries(out).sort((a, b) => a[1].n - b[1].n)) {
-      if (sending.has(e.n)) continue;
+      if (sending.has(e.n) || e.bad) continue;
       sending.add(e.n);
-      const done = how => { if (waits[e.n]) { waits[e.n](how === 'denied' ? how : 'ok'); delete waits[e.n]; } sending.delete(e.n); if (out[path] && out[path].n === e.n) { delete out[path]; const d = get(OUT + path); if (d && d.n === e.n) localStorage.removeItem(OUT + path); } emit(); };
+      const tell = how => { if (waits[e.n]) { waits[e.n](how); delete waits[e.n]; } };
+      const done = () => { tell('ok'); S.error2 = ''; sending.delete(e.n); if (out[path] && out[path].n === e.n) { delete out[path]; const d = get(OUT + path); if (d && d.n === e.n) localStorage.removeItem(OUT + path); } emit(); };
       backend.write(path, e.v).then(done, err => {
-        if (/permission/i.test((err && (err.code || err.message)) || '')) { done('denied'); S.onReject && S.onReject(); }
-        else { sending.delete(e.n); clearTimeout(timer); timer = setTimeout(flush, 5000); }
+        const code = (err && (err.code || err.message)) || '';
+        // 막혀도 적은 내용은 이 휴대폰에 남겨두고, 다시 저장할 수 있게 해요
+        if (/permission/i.test(code)) { e.bad = true; sending.delete(e.n); tell('denied'); emit(); S.onReject && S.onReject(); }
+        else { S.error2 = code || '알 수 없음'; emit(); sending.delete(e.n); clearTimeout(timer); timer = setTimeout(flush, 5000); }
       });
     }
   }
@@ -44,9 +47,14 @@
     const saved = new Promise(r => { waits[e.n] = r; });   // 서버에 저장되면 'ok', 막히면 'denied'
     return saved;
   }
-  S.set = (path, v) => { const r = queue(path, v); emit(); flush(); return r; };
+  /* 저장이 안 된 칸: bad는 막힌 칸, late는 10초 넘게 기다리는 칸 */
+  S.stuck = () => { const l = Object.values(out); return { bad: l.filter(e => e.bad).length, late: l.filter(e => !e.bad && Date.now() - e.n > 10000).length }; };
+  S.retry = () => { Object.values(out).forEach(e => { delete e.bad; }); emit(); flush(); };
+  S.drop = () => { for (const [p, e] of Object.entries(out)) if (e.bad) { delete out[p]; localStorage.removeItem(OUT + p); } emit(); };
+  const later = () => setTimeout(() => S.stuck().late && emit(), 10500);
+  S.set = (path, v) => { const r = queue(path, v); emit(); flush(); later(); return r; };
   /* 여러 칸을 한 번에. 화면은 한 번만 다시 그려요 */
-  S.setMany = ch => { const r = Object.entries(ch).map(([p, v]) => queue(p, v)); emit(); flush(); return Promise.all(r); };
+  S.setMany = ch => { const r = Object.entries(ch).map(([p, v]) => queue(p, v)); emit(); flush(); later(); return Promise.all(r); };
   /* 저장하기 전에 결과를 미리 계산해볼 때 */
   S.preview = ch => { const o = overlay(); for (const [p, v] of Object.entries(ch)) setPath(o, p, structuredClone(v)); return o; };
   S.id = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);

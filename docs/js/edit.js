@@ -38,13 +38,13 @@
     if (x && y && y.kind === '호텔' && y.swap && !same(x.pos, y.pos)) out.push({ t: '숙소 주소도 확인해 주세요', d: '더보기 → 숙소 주소에서 고칠 수 있어요' });
     return out;
   }
-  function commit(app, id, ch, msg) {
+  function commit(app, id, ch, msg, first) {
     UI.freeze();   // 내가 저장한 것 때문에 열린 창이 바뀌지 않게
     const was = app.trip, undo = save(app, ch), l = checks(app, was, id), y = app.trip.events[id];
-    if (!l.length) { close(); toast(msg, '되돌리기', undo); }
+    const next = () => { if (!l.length) { close(); toast(msg, '되돌리기', undo); }
     else sheet('확인해 주세요', () => [[h('h2', null, msg), h('dl', null, l.map(x => h('div', { class: 'info' }, h('p', { class: 'strong' }, x.t), h('p', { class: 'dim' }, x.d), x.b && h('button', { class: 'textlink', onclick: x.b[1] }, x.b[0]))))],
-      [h('button', { class: 'btn', onclick: close }, '확인했어요'), h('button', { class: 'quiet', onclick: () => { close(); undo(); } }, '되돌리기')]]);
-    return y;
+      [h('button', { class: 'btn', onclick: close }, '확인했어요'), h('button', { class: 'quiet', onclick: () => { close(); undo(); } }, '되돌리기')]]); };
+    first ? first(next) : next(); return y;
   }
 
   const remove = (app, id) => commit(app, id, { [root(app, id) + '/hidden']: true, ...stamp(app, root(app, id)) }, '일정에서 뺐어요');
@@ -92,7 +92,8 @@
   }
 
   /* ---- 고치는 창 ---- */
-  function open(app, id, day) {
+  /* renamed: 이름을 먼저 저장하고 새 위치를 고르러 다시 열었을 때 */
+  function open(app, id, day, renamed) {
     const neu = !id, e0 = neu ? { day, time: '', kind: '관광', name: '', pos: null } : app.trip.events[id]; if (!e0) return;
     const pick = e => ({ day: e.day, time: L.isClock(e.time) ? e.time : '', kind: e.kind, name: e.name, way: e.way || '', note: e.note || '', pos: e.pos ? { lat: e.pos.lat, lng: e.pos.lng } : null });
     let start = pick(e0), pos = start.pos, kind = start.kind, seen = e0.at, autoNote = false, gone = false;
@@ -110,8 +111,9 @@
 
     /* 위치 */
     const status = h('p', { class: 'dim', role: 'status' }), panel = h('div'), near = MapView.near(app, e0.day), clearBtn = h('button', { class: 'textlink', type: 'button', onclick: () => set(null) }, '위치 비우기');
-    const map = MapView.picker({ pos, old: start.pos, near, pick: p => set(p, '', true) });
-    const far = () => pos && first && MapView.km(pos, first) > .2, swapped = () => !neu && dirty('pos') && (pos ? (first ? !!far() : dirty('name')) : dirty('name'));
+    const map = MapView.picker({ app, pos, old: start.pos, near, pick: p => set(p, '', true) });
+    const far = () => pos && first && MapView.km(pos, first) > .2, newName = () => renamed || dirty('name'), swapped = () => !neu && dirty('pos') && (pos ? (first ? !!far() : newName()) : newName());
+    const oldNote = () => start.note && (!renamed || start.note === ((app.raw.events[id] || {}).note || ''));   // 방금 직접 적은 메모는 지우지 않아요
     function set(p, extra, quiet) {
       pos = p && { lat: +(+p.lat).toFixed(6), lng: +(+p.lng).toFixed(6) }; if (!quiet) map.set(pos);
       const away = pos && near && MapView.km(pos, near) > 150;
@@ -152,7 +154,7 @@
       side.textContent = `${L.md(I.day.value)} · ${kind}`;
       // 장소가 바뀌면 예전 설명을 비워요. 직접 적은 글은 그대로 둬요
       const s = swapped();
-      if (s && !autoNote && I.note.value.trim() === start.note && start.note) { autoNote = true; I.note.value = ''; }
+      if (s && !autoNote && I.note.value.trim() === start.note && oldNote()) { autoNote = true; I.note.value = ''; }
       else if (!s && autoNote) { autoNote = false; if (!I.note.value) I.note.value = start.note; }
       hint.hidden = !s; hint.textContent = '장소가 바뀌어서 예전 설명, 2순위 식당, 지도 링크는 숨겨요';
     }
@@ -174,9 +176,9 @@
       const told = l.filter(k => k !== 'way' || e.at !== seen); seen = e.at;
       if (told.length) say(`상대방이 방금 바꿨어요 (${told.map(k => NAMES[k] + (k === 'time' ? ' ' + e.time : k === 'day' ? ' ' + L.md(n.day) : k === 'name' ? ' ' + n.name : '')).join(', ')})` + (mine.length ? '. 저장하면 내가 적은 내용으로 바뀌어요' : ''));
     }
-    const mount = () => sheet(neu ? '일정 추가하기' : '일정 고치기', () => [body, [msg, h('button', { class: 'btn', onclick: () => done() }, '저장')]], { watch });
+    const mount = () => sheet(neu ? '일정 추가하기' : '일정 고치기', () => [body, [msg, h('button', { class: 'btn', onclick: () => done() }, '저장')]], { watch, left: () => { if (Object.keys(NAMES).some(dirty)) toast('저장하지 않고 닫았어요', '이어서 고치기', () => { mount(); set(pos); }); } });
 
-    function done(answer) {
+    function done() {
       const v = Object.fromEntries(Object.keys(NAMES).map(k => [k, val(k)]));
       if (!v.name) { say('이름을 적어주세요'); return I.name.focus(); }
       if (!v.time && (neu || start.time)) { say('시간을 골라주세요'); return I.time.focus(); }
@@ -186,22 +188,23 @@
         if (item.way) item.wayFor = L.merge(app.raw, app.store.preview({ ['add/' + nid]: item })).events[nid].sig;
         commit(app, nid, { ['add/' + nid]: item }, '일정에 넣었어요'); return after(nid, v.day);
       }
-      if (dirty('name') && !dirty('pos') && !answer) return choose({ title: '지도 위치도 바꿀까요?', hint: v.name, options: [{ value: 'new', label: '네, 새 위치를 정할게요' }, { value: 'same', label: '아니요, 같은 곳이에요' }, { value: 'none', label: '다른 곳인데 위치는 비워둘게요' }],
-        pick: a => { if (a === 'new') { mount(); search(); return; } if (a === 'none') { pos = null; } done(a); } });
       const r = root(app, id), raw = app.raw.events[id], ch = {}, put = (k, x) => { ch[`${r}/${k}`] = x; };
-      const swap = answer === 'none' || (answer !== 'same' && swapped());
+      const swap = swapped();
+      // 먼저 저장하고, 장소 이름이 바뀌었으면 위치도 바꿀지 물어봐요. 답하지 않고 닫아도 저장돼 있어요
+      const where = dirty('name') && !dirty('pos') && !renamed && v.kind !== '이동' && start.kind !== '이동' && (next => choose({ title: '저장했어요. 지도 위치도 바꿀까요?', hint: v.name, options: [{ value: 'same', label: '아니요, 같은 곳이에요' }, { value: 'new', label: '네, 새 위치를 정할게요' }, { value: 'none', label: '다른 곳인데 위치는 비워둘게요' }],
+        pick: a => { if (a === 'new') return open(app, id, null, true); if (a === 'none') commit(app, id, { ...(raw ? { [r + '/swap']: true, [r + '/pos']: false } : { [r + '/pos']: null }), [r + '/way']: null, [r + '/wayFor']: null, ...stamp(app, r) }, '일정을 바꿨어요'); else next(); after(id, v.day); } }));
       for (const k of ['day', 'time', 'kind', 'name', 'note']) if (dirty(k)) put(k, raw ? (v[k] === (raw[k] || '') ? null : v[k]) : v[k] || null);
-      if (swap && raw) { put('swap', true); if (!v.note || v.note === start.note) put('note', raw.note ? '' : null); }
-      if (dirty('pos') || (answer === 'none' && raw)) { const m = (app.store.live.map || {})[id]; put('pos', raw ? (v.pos ? (m && !m.guess && same(v.pos, { lat: m.lat, lng: m.lng }) ? null : v.pos) : answer === 'none' || m ? false : null) : v.pos); }
+      if (swap && raw) { put('swap', true); if (!v.note || v.note === start.note && oldNote()) put('note', raw.note ? '' : null); }
+      if (dirty('pos')) { const m = (app.store.live.map || {})[id]; put('pos', raw ? (v.pos ? (m && !m.guess && same(v.pos, { lat: m.lat, lng: m.lng }) ? null : v.pos) : m ? false : null) : v.pos); }
       if (raw && e0.swap && dirty('pos') && ch[r + '/pos'] === null && v.pos && v.name === raw.name) { put('swap', null); if (!v.note) put('note', null); }   // 처음 장소로 돌아왔어요
       if (dirty('way')) put('way', v.way || (raw && raw.way ? '' : null)); else if (swap) { put('way', null); put('wayFor', null); }
       if (gone) put('hidden', null);
       if (!Object.keys(ch).length) return close();
       if (dirty('way')) put('wayFor', v.way ? L.merge(app.raw, app.store.preview(ch)).events[id].sig : null);
-      commit(app, id, { ...ch, ...stamp(app, r) }, '일정을 바꿨어요'); after(id, v.day);
+      commit(app, id, { ...ch, ...stamp(app, r) }, '일정을 바꿨어요', where); after(id, v.day);
     }
     const after = (x, d) => setTimeout(() => !UI.isOpen() && Plan.show(x, d), 420);
-    mount(); set(pos); more.open = false;
+    mount(); set(pos); more.open = false; if (renamed) search();
   }
   /* 숙소 이름: 한 밤에만 적으면 나머지 밤에도 같이 나와요 */
   const nameStay = (app, id, v) => { const r = root(app, id); commit(app, id, { [`${r}/name`]: v === app.raw.events[id].name ? null : v, ...stamp(app, r) }, '숙소 이름을 바꿨어요'); };

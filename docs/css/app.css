@@ -201,3 +201,6 @@ body.onmap { overflow: hidden; } body.onmap main { height: 100vh; height: 100dvh
 .aday summary { min-height: 72px; gap: 8px; padding: 12px 12px 12px 16px; } .aday summary b, .aday summary small { display: block; } .aday summary small { margin: 2px 0 0; } .aday summary em { font-style: normal; color: var(--accent); } .aday summary .need { flex: none; font-size: 16px; font-weight: 500; }
 .aday ol { padding: 0 16px; } .aline { position: relative; display: flex; gap: 20px; width: 100%; min-height: 48px; padding: 12px 0; align-items: flex-start; } .aline time { flex: none; width: 46px; color: var(--dim); font-variant-numeric: tabular-nums; } .aline::before { content: ''; position: absolute; left: 52px; top: 20px; width: 8px; height: 8px; border-radius: 50%; background: var(--k); } .aline.done { color: var(--dim); } button.aline:active { background: var(--press); }
 .afoot { margin: 4px 16px 0; padding: 12px 0 14px; border-top: 1px solid var(--line); } .afoot .pair { padding: 4px 0; } .afoot .pair span:first-child { flex: none; color: var(--dim); } .afoot .end { white-space: pre-line; } .afoot .textlink { margin: 0; }
+
+/* 저장이 안 됐을 때 */
+.offline.failed { background: var(--card); color: var(--ink); border-bottom: 1px solid var(--line); } .offline.failed b { color: var(--need); } .offline.failed .textlink { margin-right: 20px; }

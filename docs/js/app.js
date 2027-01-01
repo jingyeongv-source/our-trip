@@ -34,8 +34,11 @@
     app.me = (Object.entries(S.trip.members || {}).find(([, m]) => S.user && m.email === S.user.email) || [])[0];
     nav.childNodes.forEach(b => { const on = b.dataset.t === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     const off = offline && h('p', { class: 'offline', role: 'status' }, S.pending ? `인터넷이 없어요. 적은 내용 ${S.pending}개는 연결되면 저장돼요` : '인터넷이 없어요. 저장된 내용을 보여드려요');
+    const st = S.stuck(), act = (t, f) => h('button', { class: 'textlink', onclick: f }, t);
+    const bad = st.bad ? h('div', { class: 'offline failed', role: 'alert' }, h('p', null, h('b', null, '저장하지 못했어요'), ` ${S.user.email} 계정에 저장 권한이 없어요. Firebase 규칙의 쓰기(.write)에 이 이메일이 있는지 봐주세요. 적은 내용은 이 휴대폰에만 남아 있어요`), act('다시 저장하기', () => S.retry()), act('적은 내용 버리기', () => S.drop()))
+      : !offline && st.late ? h('p', { class: 'offline', role: 'status' }, S.error2 ? `저장 중에 문제가 생겨서 다시 해보고 있어요 (${S.error2})` : '저장이 늦어지고 있어요. 적은 내용은 휴대폰에 있고, 연결되면 저절로 저장돼요') : null;
     document.body.classList.toggle('onmap', tab === 'plan');
-    const out = [off, ...VIEW[tab]()].filter(Boolean);
+    const out = [off, bad, ...VIEW[tab]()].filter(Boolean);
     // 지도가 깜빡이지 않게, 같은 화면이면 그대로 둬요
     const root = out[out.length - 1];
     if (root && root === main.lastChild) { while (main.firstChild !== root) main.firstChild.remove(); main.prepend(...out.slice(0, -1)); }
@@ -48,7 +51,7 @@
     if (S.online) { clearTimeout(ot); ot = 0; offline = false; }
     else if (!offline && !ot) ot = setTimeout(() => { ot = 0; offline = true; draw(); }, navigator.onLine ? 4000 : 300);
   }
-  S.onReject = () => toast('저장할 권한이 없어요'); S.onFull = () => toast('휴대폰 저장 공간이 부족해요');
+  let rj; S.onReject = () => { clearTimeout(rj); rj = setTimeout(() => toast('저장하지 못했어요. 이 계정에 저장 권한이 없어요'), 100); }; S.onFull = () => toast('휴대폰 저장 공간이 부족해요');
   document.body.append(main, nav);
   S.subscribe(() => { net(); draw(); UI.refresh(); });
   addEventListener('offline', () => { window.BACKEND && BACKEND.sleep(); draw(); }); addEventListener('online', () => { window.BACKEND && BACKEND.wake(); draw(); });
@@ -57,6 +60,9 @@
   let last = Math.floor(now() / 60000);
   const tick = () => { const m = Math.floor(now() / 60000); if (m !== last) { last = m; draw(); } };
   setInterval(tick, 5000); document.addEventListener('visibilitychange', () => document.hidden || tick());
+  /* 더보기의 앱 버전: 예전 화면이 남아 있는지 볼 수 있어요 */
+  app.version = ''; window.caches && caches.keys().then(l => { app.version = (l.filter(k => k.startsWith('app-')).pop() || '').slice(4, 10); draw(); }, () => {});
+  app.update = async () => { const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (!r) return toast('지금은 확인할 수 없어요'); try { await r.update(); toast(r.installing || r.waiting ? '새 화면을 받고 있어요' : '지금이 가장 새 화면이에요'); } catch { toast('인터넷 연결을 확인해 주세요'); } };
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;
     // 새 버전을 받으면 바로 새 화면으로 바꿔요. 창을 열고 적는 중이면 닫을 때까지 기다려요

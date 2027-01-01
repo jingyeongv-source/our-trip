@@ -181,6 +181,8 @@
       const p = plans.find(p => p.cat === cat && mine.some(([k]) => k === p.ev)); if (p && cat === '교통') continue;
       plans.push({ key: cat + ':' + id, cat, day: mine.length ? mine[0][1].day : t.day, min: mine.length ? mine[0][1].min : 0, name: t.name, won: null });
     }
+    // 직접 적은 예상 금액(2인)이 있으면 그걸 써요
+    for (const p of plans) { const e = (live.est || {})[estKey(p.key)]; if (e && +e.amt > 0) { p.was = p.won; p.est = e; p.won = Math.round(won(rates, e)); } }
     plans.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.min - b.min);
     const days = over(trip.days, live.day), check = {};
     for (const [id, e] of Object.entries(trip.events)) { const x = events[id]; if ((!x || x.mod.day || x.mod.time || x.swap) && related(trip.days[e.day].must, e) && !((live.day || {})[e.day] || {}).must) check[e.day] = true; }
@@ -206,6 +208,7 @@
   const won = (rates, s) => Math.round(s.amt * (+rates[s.cur] || 0));
   const sum = l => l.reduce((a, b) => a + b, 0);
   /* 총 예상 금액 = 낸 돈 + 아직 안 낸 예상 비용. 예상 비용과 이어진 경비가 있으면 그 예상은 빼요 */
+  const estKey = k => k.replace(/[.#$\[\]/]/g, ' ');
   const CATS = ['항공', '숙소', '교통', '입장권', '식비', '기타'], catOf = c => CATS.includes(c) ? c : '기타';
   const planOf = (trip, s) => s.for && trip.plans.find(p => p.key === s.for && p.cat === catOf(s.cat));
   function budget(trip) {
@@ -225,6 +228,6 @@
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

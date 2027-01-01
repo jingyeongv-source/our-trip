@@ -1,5 +1,5 @@
 /* 인터넷이 없어도 앱이 열리게 화면 파일만 저장해요. 여행 데이터는 여기 저장하지 않아요. */
-const VERSION = 'b53d8a531b';
+const VERSION = 'e4ef0e508e';
 const FILES = ["./", "css/app.css", "fonts/PretendardVariable.woff2", "icons/apple-180.png", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "js/all.js", "js/app.js", "js/art.js", "js/backend.js", "js/book.js", "js/detail.js", "js/edit.js", "js/firebase-config.js", "js/logic.js", "js/map.js", "js/money.js", "js/more.js", "js/places.js", "js/plan.js", "js/store.js", "js/today.js", "js/ui.js", "manifest.webmanifest", "vendor/firebase-app-compat.js", "vendor/firebase-auth-compat.js", "vendor/firebase-database-compat.js"];
 self.addEventListener('install', e => e.waitUntil(caches.open('app-' + VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // 처음 두 버전은 스스로 새로 고치지 못해서, 그 버전이 남아 있으면 여기서 새 화면으로 바꿔줘요

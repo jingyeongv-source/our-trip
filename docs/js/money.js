@@ -38,10 +38,23 @@
     const t = app.trip, b = L.budget(t), none = '아직 안 적었어요';
     const head = c => [h('span', { class: 'grow' }, h('b', null, c.cat)), h('span', { class: 'end' }, c.none ? h('span', { class: 'dim' }, none) : [h('b', { class: 'num2' }, won(c.total)), h('small', null, `낸 돈 ${won(c.paid)}`), h('small', null, '남은 예상 ' + (c.rest || !c.unknown ? won(c.rest) : none))])];
     const row = c => here ? h('details', { class: 'cost', 'data-cat': c.cat, open: opened.has('cost' + c.cat), ontoggle: e => e.target.open ? opened.add('cost' + c.cat) : opened.delete('cost' + c.cat) }, h('summary', null, head(c), icon('down')),
-      h('ol', null, c.spends.map(s => spendRow(app, s, ['냈어요', L.md(s.day), (t.members[s.by] || {}).name].filter(Boolean).join(' · '))), c.open.map(p => h('li', null, h('button', { class: 'ev todo', 'aria-label': planName(p) + ' 낸 돈 적기', onclick: () => add(app, now, p) }, h('span', { class: 'grow' }, h('b', null, p.name), h('small', null, `${L.md(p.day)} · 낸 돈 적기`)), h('span', { class: 'end dim' }, p.won != null ? '예상 ' + won(p.won) : none)))), !c.spends.length && !c.open.length && h('li', { class: 'dim nocost' }, none)))
+      h('ol', null, c.spends.map(s => spendRow(app, s, ['냈어요', L.md(s.day), (t.members[s.by] || {}).name].filter(Boolean).join(' · '))), c.open.map(p => h('li', null, h('button', { class: 'ev todo', 'aria-label': planName(p) + ' 예상 금액', onclick: () => plan(app, now, p.key) }, h('span', { class: 'grow' }, h('b', null, p.name), h('small', null, L.md(p.day))), h('span', { class: 'end dim' }, p.won != null ? '예상 ' + won(p.won) : none)))), !c.spends.length && !c.open.length && h('li', { class: 'dim nocost' }, none)))
       : h('button', { class: 'cost', 'data-cat': c.cat, onclick: () => show(app, c.cat) }, head(c), icon('right'));
     return h('section', { class: 'budget' }, h('h2', { class: 'label' }, '둘이 합친 예상 금액'), h('div', { class: 'group box' }, h('p', { class: 'num total' }, won(b.total)), b.out.length > 0 && h('p', { class: 'dim' }, b.out.join(', ') + ' 제외'),
       h('p', { class: 'pair' }, h('span', null, '낸 돈'), h('b', null, won(b.paid))), h('p', { class: 'pair' }, h('span', null, '앞으로 낼 돈'), h('b', null, won(b.rest)))), h('div', { class: 'group costs' }, b.cats.map(row)));
+  }
+  /* 아직 안 낸 비용 하나: 예상 금액과 근거를 보고 고치거나 낸 돈을 적어요 */
+  function plan(app, now, key) {
+    const path = 'est/' + L.estKey(key), again = () => plan(app, now, key);
+    sheet('예상 금액', () => {
+      const p = app.trip.plans.find(x => x.key === key); if (!p) return null;
+      const e = p.est, edit = () => pad(app, { title: '둘이 합쳐 얼마쯤일까요?', value: e && e.amt, cur: e ? e.cur : 'EUR', cta: '저장하기', save: (v, c) => { app.set(path, { amt: v, cur: c, by: app.me }); again(); } });
+      return [[h('p', { class: 'kind' }, `${p.cat} · ${L.md(p.day)}`), h('h2', null, p.name),
+        h('p', { class: 'num total' }, p.won != null ? '예상 ' + won(p.won) : '아직 안 적었어요'),
+        e && h('p', { class: 'how' }, `둘이 합쳐 ${amt(e)}` + (e.memo ? '\n' + e.memo : '\n직접 적은 예상이에요')),
+        h('div', { class: 'two' }, h('button', { class: 'soft', onclick: edit }, p.won != null ? '예상 고치기' : '예상 적기'), e && h('button', { class: 'soft', onclick: () => { app.set(path, null); again(); } }, p.was != null ? '처음 예상으로' : '예상 지우기'))],
+      h('button', { class: 'btn', onclick: () => add(app, now, p) }, '낸 돈 적기')];
+    }, { live: true });
   }
   /* 전체 탭에서 항목을 누르면 경비 탭의 그 항목으로 */
   function show(app, cat) { opened.add('cost' + cat); app.go('money'); requestAnimationFrame(() => { const e = document.querySelector(`main details[data-cat="${cat}"]`); if (e) { e.scrollIntoView({ block: 'start' }); } }); }

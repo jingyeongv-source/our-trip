@@ -27,7 +27,7 @@
     return h('section', { class: 'hero' },
       h('p', { class: 'over' }, date),
       h('h1', null, h('em', null, night ? '오늘 밤' : n.clock ? L.leftText(n.mins) : '다음은'), ' ', night ? '숙소' : w),
-      h('p', { class: 'place' }, e.name), L.innName(app.trip, e) && h('p', { class: 'sub' }, L.innName(app.trip, e)),
+      h('p', { class: 'place' }, L.isDiner(e) && [Spots.tag('식당'), ' '], e.name), L.innName(app.trip, e) && h('p', { class: 'sub' }, L.innName(app.trip, e)),
       h('p', { class: 'sub' }, night ? first : [e.time, first].filter(Boolean).join(' · ')));
   }
 
@@ -39,12 +39,11 @@
 
   function during(app, day, now) {
     const t = app.trip, n = L.nextEvent(t, day, now, app.done), minute = Math.floor(now / 60000) * 60000, no = MapView.numbers(app, day), st = L.startOf(t, day);
-    const l = L.eventsOf(t, day), sight = n && l.slice(Math.max(0, l.findIndex(e => e.id === n.event.id))).find(e => e.kind === '관광' && !app.done[e.id]), tip = sight && sight.tip;
+    const l = L.eventsOf(t, day), sight = n && l.slice(Math.max(0, l.findIndex(e => e.id === n.event.id))).find(e => e.kind === '관광' && !app.done[e.id]);
     return [
       hero(app, day, n),
-      tip && h('section', { class: 'sight' }, h('h2', { class: 'label' }, '다음 관광지'), h('div', { class: 'group box' },
-        h('button', { class: 'name', onclick: () => Detail.event(app, sight.id) }, h('b', { class: 'grow' }, `${sight.time} ${sight.name}`), icon('right')),
-        tip.todo && [h('p', { class: 'dim' }, '⭐ 꼭 하기'), Detail.must(app, sight.id)], tip.care && [h('p', { class: 'dim' }, '⚠️ 주의'), lines(tip.care).map(x => h('p', null, x))])),
+      sight && sight.spots && h('section', { class: 'sight' }, h('h2', { class: 'label' }, '다음 관광지'), h('div', { class: 'group gather' },
+        h('div', null, h('button', { class: 'at', onclick: () => Detail.event(app, sight.id) }, h('span', { class: 'grow' }, `${sight.time} ${sight.name}`), icon('right')), Spots.list(app, sight)))),
       h('section', null, h('h2', { class: 'label' }, '오늘 일정'),
         h('ol', { class: 'line2' }, st && Plan.from(app, st), L.eventsOf(t, day).map(e => {
           const next = !!n && n.event.id === e.id;

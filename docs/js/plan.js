@@ -73,14 +73,15 @@
     }, { live: true });
   }
 
+  const wrap = (app, e, c) => e.spots ? h('div', { class: 'cardbox' }, c, Spots.fold(app, e)) : c;
   function card(app, e, no, first, next, past) {
     const b = badge(app, e), mv = !first && moveText(e), photo = Art.photo(app, e);
     const by = (e.added || Object.keys(e.mod).length > 0) && Edit.who(app, e);
     return [!first && e.stale ? h('li', { class: 'mv again' }, h('button', { onclick: () => Edit.travel(app, e.id) }, '이동시간 다시 확인', icon('right'))) : mv && h('li', { class: 'mv' }, h('span', null, mv)),
       h('li', { class: 'stop' + (app.done[e.id] ? ' done' : '') + (past ? ' past' : ''), 'data-id': e.id, 'data-k': e.kind },
         h('div', { class: 'when' }, !no && e.home ? h('span', { class: 'bed', 'data-k': '호텔', role: 'img', 'aria-label': '호텔에서' }, icon('호텔', 18)) : h('span', { class: no ? 'no' : 'dot', role: 'img', 'aria-label': no ? no + '번' : '지도에 없는 일정' }, no || ''), h('span', { class: 'time' }, e.time)),
-        h('button', { class: 'card', onclick: () => Detail.event(app, e.id) }, photo,
-          h('span', { class: 'grow' }, next && h('em', null, '다음 일정'), h('b', null, e.name), L.innName(app.trip, e) && h('small', { class: 'inn' }, L.innName(app.trip, e)), h('small', null, h('span', null, e.kind), b && h('span', { class: 'badge ' + (b[1] || '') }, b[0])), e.tip && e.tip.todo && h('small', { class: 'tip' + (e.tip.did ? ' did' : '') }, (e.tip.did ? '✓ ' : '⭐ ') + e.tip.todo.replace(/\n/g, ' · ')), by && h('small', { class: 'who' }, by))))];
+        wrap(app, e, h('button', { class: 'card', onclick: () => Detail.event(app, e.id) }, photo,
+          h('span', { class: 'grow' }, next && h('em', null, '다음 일정'), h('b', null, L.isDiner(e) && [Spots.tag('식당'), ' '], e.name), L.innName(app.trip, e) && h('small', { class: 'inn' }, L.innName(app.trip, e)), h('small', null, h('span', null, e.kind), b && h('span', { class: 'badge ' + (b[1] || '') }, b[0])), e.tip && e.tip.todo && h('small', { class: 'tip' + (e.tip.did ? ' did' : '') }, (e.tip.did ? '✓ ' : '⭐ ') + e.tip.todo.replace(/\n/g, ' · ')), by && h('small', { class: 'who' }, by)))))];
   }
 
   /* 하루의 첫 줄: 전날 묵은 호텔 */

@@ -222,3 +222,12 @@ body.onmap { overflow: hidden; } body.onmap main { height: 100vh; height: 100dvh
 .card .grow { min-width: 0; } .card small.tip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); } .card small.tip.did { color: var(--dim); }
 .musthave { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 4px 0; text-align: left; } .musthave p { margin: 0; } .musthave small { color: var(--dim); } .musthave .check { width: 32px; } .sight .musthave { padding-bottom: 12px; }
 .sight .box > * + * { border-top: 0; } .sight .box .name { padding: 0; display: flex; align-items: center; width: 100%; min-height: 48px; text-align: left; font-size: 18px; }
+
+/* 여기서 할 것 */
+.tag { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--press); color: var(--dim); font-size: 16px; font-weight: 500; line-height: 1.4; vertical-align: 1px; white-space: nowrap; }
+.cardbox { flex: 1; min-width: 0; border-radius: 16px; background: var(--lift); box-shadow: var(--soft); } .cardbox .card { background: none; box-shadow: none; padding-bottom: 8px; min-height: 64px; }
+.more summary { min-height: 48px; padding: 4px 16px; font-size: 16px; font-weight: 500; color: var(--dim); } .more .things { padding: 0 16px 8px 8px; }
+.thing { display: flex; align-items: flex-start; gap: 4px; padding: 8px 0; } .thing p { margin: 0; } .thing .check { width: 44px; margin-top: -8px; } .thing .grow { min-width: 0; } .thing b { font-size: 18px; font-weight: 700; } .thing.did b { color: var(--dim); font-weight: 500; }
+.thing .acts { display: flex; flex-wrap: wrap; gap: 0 20px; } .thing .acts .textlink { margin: 0; min-height: 48px; display: inline-flex; align-items: center; } .sheet .things { margin-left: -8px; }
+.views { margin: 20px 16px 0; } .filters { display: flex; gap: 8px; margin: 12px 16px 0; } .filter { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 14px; text-align: left; } .filter .grow { min-width: 0; } .filter small, .filter b { display: block; } .filter small { color: var(--dim); font-weight: 400; } .filter b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gather > div { padding: 4px 16px 8px 8px; } .gather > div + div { border-top: 1px solid var(--line); } .gather .at { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding-left: 10px; text-align: left; font-size: 18px; font-weight: 600; } .nospot { padding: 28px 20px; }

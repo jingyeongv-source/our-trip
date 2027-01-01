@@ -191,6 +191,8 @@
       .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.ts || 0) - (a.ts || 0));
     // 꼭 하기와 주의. 메모와 따로 저장하고, 다른 장소로 바꾼 일정에는 예전 장소 것을 보여주지 않아요
     for (const [id, x] of Object.entries(events)) { const t = (live.tips || {})[id]; if (t && (t.todo || t.care) && !(x.swap && t.of !== x.name)) x.tip = { todo: t.todo || '', care: t.care || '', did: (live.did || {})[id] || null }; }
+    // 여기서 할 것 목록. 다른 장소로 바꾼 일정에는 예전 장소 것을 보여주지 않아요
+    for (const [id, x] of Object.entries(events)) { const l = Object.entries((live.spots || {})[id] || {}).filter(([, s]) => s && s.n && s.k && !(x.swap && s.of !== x.name)).map(([k, s]) => ({ ...s, id: k })).sort((a, b) => (a.o || 0) - (b.o || 0)); if (l.length) x.spots = l; }
     const members = Object.fromEntries(Object.entries(trip.members || {}).map(([k, m]) => [k, { ...m, name: (live.names || {})[k] || m.name }]));
     return { ...trip, members, plans, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos, stays, sos: over(trip.sos, live.sos), rates };
   }
@@ -213,6 +215,13 @@
   /* 총 예상 금액 = 낸 돈 + 아직 안 낸 예상 비용. 예상 비용과 이어진 경비가 있으면 그 예상은 빼요 */
   /* 같이 가는 사람 이름에 '이/가'를 붙여요 */
   const mate = (trip, me) => { const r = Object.entries((trip || {}).members || {}).find(([k]) => k !== me), n = me && r && r[1].name || '상대방', c = n.charCodeAt(n.length - 1) - 0xAC00; return n + (c >= 0 && c < 11172 && c % 28 ? '이' : '가'); };
+  /* 그 일정이 있는 도시. 도시를 옮기는 날, 떠나기 전이면 전날 도시예요 */
+  function cityOf(trip, e) {
+    const ds = Object.keys(trip.days).sort(), b = trip.days[ds[ds.indexOf(e.day) - 1]], c = trip.days[e.day].city; if (!b || b.city === c) return c;
+    const l = eventsOf(trip, e.day), go = l.findIndex(x => x.kind === '이동' && /✈|기차/.test(x.name)); return l.findIndex(x => x.id === e.id) < go ? b.city : c;
+  }
+  /* 식당 이름인 밥집 일정. 장소만 적은 끼니(○○에서)는 빼요 */
+  const isDiner = e => e.kind === '밥집' && !/에서 /.test(e.name);
   const estKey = k => k.replace(/[.#$\[\]/]/g, ' ');
   const CATS = ['항공', '숙소', '교통', '입장권', '식비', '기타'], catOf = c => CATS.includes(c) ? c : '기타';
   const planOf = (trip, s) => s.for && trip.plans.find(p => p.key === s.for && p.cat === catOf(s.cat));
@@ -233,6 +242,6 @@
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

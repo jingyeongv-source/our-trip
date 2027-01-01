@@ -2,7 +2,7 @@
    키는 이 파일에 없어요. 로그인한 뒤 Firebase(live/mapsKey)에서만 가져와요. */
 (function () {
   const { h, icon, sheet, close, toast, ask } = UI, L = Logic, R = Math.PI / 180;
-  let state = 'idle', map, layer, lines = [], me = null, whole = false, fitted = '', panned = null, last = '', shown = [], app, day, full = false, focus = null, named = null, W = 34, H = 34, host = null;
+  let state = 'idle', map, layer, lines = [], me = null, whole = false, city = [], fitted = '', panned = null, last = '', shown = [], app, day, full = false, focus = null, named = null, W = 34, H = 34, host = null;
   const canvas = h('div', { class: 'canvas' }), tools = h('div', { class: 'maptools' }), note = h('div', { class: 'mapnote', role: 'status', hidden: true });
   const box = h('div', { class: 'mapbox' }, canvas, note, tools);
 
@@ -28,31 +28,42 @@
   const km = (a, b) => { const x = (b.lng - a.lng) * R * Math.cos((a.lat + b.lat) / 2 * R), y = (b.lat - a.lat) * R; return Math.hypot(x, y) * 6371; };
   const size = l => { const a = l.map(p => p.lat), o = l.map(p => p.lng); return km({ lat: Math.min(...a), lng: Math.min(...o) }, { lat: Math.max(...a), lng: Math.max(...o) }); };
   /* 가까운 곳끼리 묶어서 가장 큰 묶음(시내)을 찾아요 */
-  function center(points) {
+  function groupsOf(points) {
     const left = [...points], groups = [];
     while (left.length) { const g = [left.shift()]; for (let i = 0; i < g.length; i++) for (let j = left.length - 1; j >= 0; j--) if (km(g[i], left[j]) < 4) g.push(...left.splice(j, 1)); groups.push(g); }
-    groups.sort((a, b) => b.length - a.length);
+    return groups.sort((a, b) => b.length - a.length);
+  }
+  function center(points) {
+    const groups = groupsOf(points);
     return groups.length > 1 && size(points) > 8 && size(groups[0]) < size(points) * .5 ? groups[0] : points;
+  }
+  /* 처음 화면에 담을 곳. 비행기 타는 날은 도착해서 묵는 도시, 다른 날은 일정이 가장 많은 곳이에요.
+     하루에 다니는 곳이 모두 가까우면 숙소가 빠지지 않게 다 담아요 */
+  function focusOn(on, fly) {
+    const g = groupsOf(on), all = size(on); if (g.length < 2 || all <= 8) return on;
+    const tonight = g.find(l => l.some(p => p.pm)); if (fly && tonight) return tonight;
+    const c = tonight && tonight.length === g[0].length ? tonight : g[0];
+    return size(c) >= all * .5 || all < 25 && on.some(p => (p.am || p.pm) && !c.includes(p)) ? on : c;
   }
   /* 겹친 핀 벌리기: 핀마다 원래 자리에서 가장 가까운 빈자리를 찾아요.
      화면 안의 장소는 화면 밖이나 버튼 아래로 나가지 않아요 */
   const STEPS = []; for (let x = -320; x <= 320; x += 8) for (let y = -320; y <= 320; y += 8) STEPS.push([x, y, x * x + y * y]);
   STEPS.sort((a, b) => a[2] - b[2]);
   function spread(ps, view, blocks) {
-    const out = [], done = [...(blocks || [])], side = (p, x, y) => { return [x - W / 2, x + W / 2, y - H / 2, y + H / 2 + (p.tag ? 20 : 0)]; };
-    const free = b => done.every(d => b[1] <= d[0] || b[0] >= d[1] || b[3] <= d[2] || b[2] >= d[3]);
+    const out = [], done = [...(blocks || [])], side = (p, x, y) => { const w = Math.max(W, p.tag || 0) / 2; return [[x - W / 2, x + W / 2, y - H / 2, y + H / 2], ...(p.tag ? [[x - w, x + w, y + H / 2, y + H / 2 + 20]] : [])]; };   // tag: 핀 밑 이름표 너비
+    const free = l => l.every(b => done.every(d => b[1] <= d[0] || b[0] >= d[1] || b[3] <= d[2] || b[2] >= d[3]));
     for (const i of ps.map((_, i) => i)) {
       const p = ps[i], seen = view && p.x >= view.l && p.x <= view.r && p.y >= view.t && p.y <= view.b;
-      const inside = b => !seen || (b[0] >= view.l && b[1] <= view.r && b[2] >= view.t && b[3] <= view.b);
+      const inside = l => !seen || l.every(b => b[0] >= view.l && b[1] <= view.r && b[2] >= view.t && b[3] <= view.b);
       let at = STEPS.find(([x, y]) => { const b = side(p, p.x + x, p.y + y); return free(b) && inside(b); }) || STEPS.find(([x, y]) => free(side(p, p.x + x, p.y + y))) || [0, 0];
-      out[i] = { x: p.x + at[0], y: p.y + at[1] }; done.push(side(p, out[i].x, out[i].y));
+      out[i] = { x: p.x + at[0], y: p.y + at[1] }; done.push(...side(p, out[i].x, out[i].y));
     }
     return out;
   }
 
   function points(a, d) {
-    const on = [], off = [];
-    for (const e of L.eventsOf(a.trip, d)) e.pos ? on.push({ e, lat: e.pos.lat, lng: e.pos.lng, guess: !!e.pos.guess, no: on.length + 1 }) : off.push(e);
+    const on = [], off = []; let n = 0;   // 숙소는 번호 대신 침대 표시예요
+    for (const e of L.eventsOf(a.trip, d)) e.pos ? on.push({ e, lat: e.pos.lat, lng: e.pos.lng, guess: !!e.pos.guess, no: e.kind === '호텔' ? 0 : ++n }) : off.push(e);
     return { on, off };
   }
   /* 키가 필요 없는 구글 지도 길찾기 링크. from이 있으면 거기서 출발해요 */
@@ -182,21 +193,21 @@
       state = 'ready'; fitted = ''; paint(); P && P.c.clientWidth && grab(P);
     } catch { fail('failed'); }
   }
-  /* 숙소 핀이면 숙소 이름 */
-  const innOf = p => p.bed ? p.bed.name : p.e.kind === '호텔' ? p.e.name : '';
+  /* 숙소 핀을 누르면 나오는 말 */
+  const roleOf = p => p.am ? '아침 출발' : '오늘 숙소', innOf = p => p.bed ? roleOf(p) + ' · ' + p.bed.name : '';
   function drawPins(l) {
     const pr = l.getProjection(); if (!pr || !l.el) return;
     const ll = p => new google.maps.LatLng(p.lat, p.lng), px = p => pr.fromLatLngToDivPixel(ll(p));
     if (host) return l.el.replaceChildren(...drawPick(px, pr));
     const z = { lat: 0, lng: 0 }, c0 = pr.fromLatLngToContainerPixel(ll(z)), d0 = px(z), ox = d0.x - c0.x, oy = d0.y - c0.y, cw = canvas.clientWidth, ch = canvas.clientHeight;
     W = H = full ? 48 : 34;
-    const ps = shown.map(p => { const q = px(p); return { x: q.x, y: q.y, tag: p.guess }; });
+    const ps = shown.map(p => { const q = px(p); return { x: q.x, y: q.y, tag: p.tag ? p.tag.length * 11 + 12 : 0 }; });
     const btn = [...tools.querySelectorAll('button')].map(b => [ox + b.offsetLeft - 2, ox + b.offsetLeft + b.offsetWidth + 2, oy + b.offsetTop - 2, oy + b.offsetTop + b.offsetHeight + 2]);
-    const o = spread(ps, full ? { l: ox + 4, r: ox + cw - 4, t: oy + 4, b: oy + ch - 24 } : { l: ox + 2, r: ox + cw - 2, t: oy + 2, b: oy + ch - 24 }, btn);
+    const o = spread(ps, full ? { l: ox + 4, r: ox + cw - 4, t: oy + 4, b: oy + ch - 24 } : { l: ox + 2, r: ox + cw - 2, t: oy + 8, b: oy + ch - 24 }, btn);
     l.el.replaceChildren(...shown.flatMap((p, i) => {
       const a = ps[i], b = o[i], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy), at = (x, y) => `left:${x}px;top:${y}px`;
-      const btn = h('button', { class: 'pin' + (p.bed ? ' from' : '') + (p.guess ? ' guess' : '') + (p.ids.includes(focus) ? ' on' : ''), 'data-id': p.e.id, 'data-ids': p.ids.join(' '), 'data-k': p.bed ? '호텔' : p.e.kind, 'aria-label': (p.bed ? `호텔 ${p.bed.name}` : `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}`) + (p.guess ? ' 임시 위치' : ''), style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
-        onclick: () => { const n = innOf(p); named = n && named !== p.e.id ? p.e.id : null; layer.draw(); p.bed && full ? Plan.hotel(app, p.bed) : full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id); } }, h('span', null, p.bed ? icon('호텔', 18) : p.no), p.guess && h('i', null, '임시 위치'), named === p.e.id && h('strong', null, innOf(p)));
+      const btn = h('button', { class: 'pin' + (p.bed ? ' from' : '') + (p.guess ? ' guess' : '') + (p.ids.includes(focus) ? ' on' : ''), 'data-id': p.e.id, 'data-ids': p.ids.join(' '), 'data-k': p.bed ? '호텔' : p.e.kind, 'aria-label': (p.bed ? innOf(p) : `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}`) + (p.guess ? ' 대략 위치' : ''), style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
+        onclick: () => { const n = innOf(p), again = named === p.e.id; named = n && !again ? p.e.id : null; layer.draw(); if (full && p.bed && !again) return; p.bed && full ? Plan.hotel(app, p.bed) : full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id); } }, h('span', null, p.bed ? icon('호텔', 18) : p.no), p.tag && h('i', null, p.tag), named === p.e.id && h('strong', null, innOf(p)));
       google.maps.OverlayView.preventMapHitsFrom(btn);
       return [d > 6 && h('i', { class: 'lead', style: `${at(b.x, b.y)};width:${d}px;transform:rotate(${Math.atan2(dy, dx)}rad)` }), d > 6 && h('i', { class: 'spot', style: at(a.x, a.y) }), btn];
     }).filter(Boolean), ...(me ? [(q => h('i', { class: 'me', 'aria-label': '내 위치', style: `left:${q.x}px;top:${q.y}px` }))(px(me))] : []));
@@ -207,13 +218,14 @@
     const [x, t, u] = full ? whole && l.length > 4 ? [90, v, v] : [48, 60, 90] : [32, 26, 44];
     map.fitBounds(b, { top: t, bottom: u, left: x, right: x });
   }
-  /* 비행기나 도시 간 기차로 가는 구간은 선을 긋지 않아요 */
+  /* 비행기나 도시 간 기차로 가는 구간은 선을 긋지 않아요. 아침 숙소에서 첫 일정까지는 비행기일 때만 빼요 */
   function routes(a, d, on) {
     const all = L.eventsOf(a.trip, d), out = []; let run = on.slice(0, 1);
     for (let i = 1; i < on.length; i++) {
       const p = on[i - 1], q = on[i], from = all.findIndex(e => e.id === p.e.id), to = all.findIndex(e => e.id === q.e.id);
       const ride = all.slice(from + 1, to + 1).map(e => [e.name, e.way, e.base && e.base.way].join(' ')).join(' ');
-      if (km(p, q) > 15 && /✈|비행기|기차/.test(ride)) { out.push(run); run = [q]; } else run.push(q);
+      const first = on[0].e.id === 'start' && on.slice(0, i).every(x => km(x, on[0]) < .05);
+      if (km(p, q) > 15 && (first ? /✈|비행기/ : /✈|비행기|기차/).test(ride)) { out.push(run); run = [q]; } else run.push(q);
     }
     out.push(run); return out.filter(l => l.length > 1);
   }
@@ -225,14 +237,17 @@
     if (state !== 'ready' || !canvas.clientWidth) return;
     // 번호 있는 곳 + 호텔(아침 출발, 짐 싸기, 휴식). 호텔은 번호 대신 침대 표시예요
     const st = L.startOf(app.trip, day), no = Object.fromEntries(points(app, day).on.map(p => [p.e.id, p.no]));
-    const path = [...(st && st.pos ? [{ e: st, bed: st }] : []), ...L.eventsOf(app.trip, day).map(e => e.pos ? { e, no: no[e.id] } : e.home && e.home.pos ? { e, bed: e.home } : null).filter(Boolean)]
-      .map(p => { const q = p.bed ? p.bed.pos : p.e.pos; return { ...p, lat: q.lat, lng: q.lng, guess: !!q.guess, ids: [p.e.id] }; });
-    const on = []; for (const p of path) { const q = p.bed && on.find(q => q.bed && km(p, q) < .05); if (q) q.ids.push(p.e.id); else on.push(p); }   // 같은 호텔은 핀 하나로
-    const city = center(on), far = on.length - city.length;
+    const at = x => x && (x.pos || x.rough), evs = L.eventsOf(app.trip, day);
+    const path = [...(at(st) ? [{ e: st, bed: st, am: true }] : []), ...evs.map(e => e.kind === '호텔' ? at(e) && { e, pm: true, bed: { ...e, event: e.id, stay: e.added || e.swap || e.other ? null : app.trip.days[day].stay } } : e.pos ? { e, no: no[e.id] } : at(e.home) ? { e, bed: e.home } : null).filter(Boolean)]
+      .map(p => { const q = at(p.bed || p.e); return { ...p, lat: q.lat, lng: q.lng, guess: !!q.guess, ids: [p.e.id] }; });
+    const on = []; for (const p of path) { const q = p.bed && on.find(q => q.bed && km(p, q) < .05); if (q) { q.ids.push(p.e.id); q.am = q.am || p.am; q.pm = q.pm || p.pm; } else on.push(p); }   // 같은 호텔은 핀 하나로
+    const two = on.some(p => p.am && !p.pm) && on.some(p => p.bed && !p.am);   // 숙소를 옮기는 날
+    for (const p of on) p.tag = [two && p.bed && roleOf(p), p.guess && '대략 위치'].filter(Boolean).join(' · ');
+    city = focusOn(on, evs.some(e => /✈|비행기/.test(e.name))); const far = on.length - city.length, away = on.some(p => p.am && !city.includes(p));
     shown = on; lines.forEach(x => x.setMap(null));
     const dot = { icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: css('--route'), strokeWeight: 3, scale: 2 }, offset: '0', repeat: '11px' };
     lines = routes(app, day, path).map(l => new google.maps.Polyline({ map, path: l.map(p => ({ lat: p.lat, lng: p.lng })), strokeOpacity: 0, clickable: false, icons: [dot] }));
-    const b = (t, f, c) => h('button', { class: c || '', onclick: f }, t), wide = c => far > 0 && b(whole ? '시내만 보기' : '전체 보기', () => { whole = !whole; paint(); }, c);
+    const b = (t, f, c) => h('button', { class: c || '', onclick: f }, t), wide = c => far > 0 && b(whole ? '시내만 보기' : away ? '아침 숙소까지 보기' : '전체 보기', () => { whole = !whole; paint(); }, c);
     tools.replaceChildren(...[wide('all'), full && b('내 위치', locateMe, 'mine')].filter(Boolean));
     layer.draw();
     const k = [day, whole, on.map(p => p.lat + ',' + p.lng)].join('|'); if (k !== fitted && on.length && !(fitted === 'pan' && k === last)) { fitted = last = k; fit(whole ? on : city); }
@@ -245,8 +260,8 @@
   /* 목록을 보다가 지금 일정의 핀이 지도 밖에 있으면 그 핀으로 옮겨요 */
   function follow(on) {
     if (state !== 'ready' || full || host) return; const p = shown.find(p => p.ids.includes(focus)), q = p && box.querySelector(`.pin[data-id="${p.e.id}"]`); if (!q) return;
-    const a = q.getBoundingClientRect(), b = box.getBoundingClientRect(), city = center(shown).includes(p);
-    if (!on || city) { if (fitted === 'pan') { fitted = ''; paint(); } }
+    const a = q.getBoundingClientRect(), b = box.getBoundingClientRect(), near = city.includes(p);
+    if (!on || near) { if (fitted === 'pan') { fitted = ''; paint(); } }
     else if (fitted !== 'pan' ? a.left < b.left || a.right > b.right || a.top < b.top || a.bottom > b.bottom : panned !== focus) { map.panTo({ lat: p.lat, lng: p.lng }); fitted = 'pan'; panned = focus; }
   }
   function locateMe() {
@@ -275,9 +290,9 @@
   window.MapView = {
     box, points, center, spread, km, parse, pick, picker, near, keyIn, routes, isFull: () => full,
     /* 지도와 일정이 같이 쓰는 번호. 지도 데이터가 없으면 순서대로 매겨요 */
-    numbers(a, d) { const l = a.store.live.map ? points(a, d).on.map(p => p.e) : L.eventsOf(a.trip, d); return Object.fromEntries(l.map((e, i) => [e.id, i + 1])); },
+    numbers(a, d) { const l = a.store.live.map ? points(a, d).on.map(p => p.e) : L.eventsOf(a.trip, d); return Object.fromEntries(l.filter(e => e.kind !== '호텔').map((e, i) => [e.id, i + 1])); },
     /* url: 길찾기, route: 바로 앞 일정에서 출발하는 길찾기 */
-    info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev] || L.startOf(a.trip, e.day)) }; },
+    info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p ? p.guess : !!e.rough, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev] || L.startOf(a.trip, e.day)) }; },
     sync(a, d) { app = a; if (d !== day) { day = d; whole = false; named = null; } paint(); },
     focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.ids.split(' ').includes(id))); },
     follow, expand,

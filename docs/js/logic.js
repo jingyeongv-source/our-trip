@@ -29,7 +29,7 @@
   /* 그날 밤 묵는 호텔 */
   function nightOf(trip, day) {
     const e = eventsOf(trip, day).filter(e => e.kind === '호텔').pop(), stay = trip.days[day].stay, s = trip.stays[stay], own = e && (e.added || e.swap || e.other);
-    return e || s ? { id: 'start', name: e ? e.name : s.name, kind: '호텔', pos: e && e.pos, event: e && e.id, stay: own ? null : s && stay, moved: !!(own || e && e.far) } : null;
+    return e || s ? { id: 'start', name: e ? e.name : s.name, kind: '호텔', pos: e ? e.pos : s.pos || null, rough: e ? e.rough : s.rough, event: e && e.id, stay: own ? null : s && stay, moved: !!(own || e && e.far) } : null;
   }
   function mealName(trip, e) {
     const f = trip.food.find(f => f.day === e.day && f.name === e.name && f.rank === '1순위');
@@ -163,6 +163,14 @@
     }
     // 같은 숙소가 여러 날이면 한 번 넣은 위치를 같이 써요
     for (const x of Object.values(events)) if (x.kind === '호텔' && !x.pos && !x.swap && !x.added) { const y = Object.values(events).find(y => y.kind === '호텔' && y.pos && !y.swap && y.name === x.name); if (y) x.pos = { ...y.pos }; }
+    // 숙소마다 위치 하나. 아직 없으면 처음 도착한 역(없으면 그 앞 일정)을 대략 위치로 써요. 지도에 보여줄 때만 쓰고 길찾기에는 쓰지 않아요
+    for (const [sid, s] of Object.entries(stays)) {
+      const ids = Object.keys(trip.events).filter(i => trip.events[i].kind === '호텔' && trip.days[trip.events[i].day].stay === sid), mine = ids.map(i => events[i]).filter(x => x && !x.mod.day);
+      const p = (mine.find(x => x.pos) || {}).pos || !mine.length && ids.map(i => spot((live.map || {})[i])).find(Boolean); if (p) { s.pos = { ...p }; continue; }
+      const d = Object.keys(trip.days).sort().find(d => trip.days[d].stay === sid); if (!d) continue;
+      const l = eventsOf({ events }, d), k = l.findIndex(e => e.kind === '호텔' || isInn(e) && /체크인|맡기/.test(e.name)), b = l.slice(0, k < 0 ? l.length : k).filter(e => e.pos), q = b.filter(e => e.kind === '이동').pop() || b.pop() || l.find(e => e.pos);
+      if (q) { s.rough = { lat: q.pos.lat, lng: q.pos.lng, guess: true }; for (const x of mine) x.rough = s.rough; }
+    }
     // 위치가 따로 없는 호텔 일정(짐 싸기, 휴식, 체크인)은 그날 호텔에서 해요
     for (const d of Object.keys(trip.days)) {
       const T = { days: trip.days, stays: trip.stays, events }, am = startOf(T, d), l = eventsOf(T, d), pm = nightOf(T, d), side = sideOf(l), ds = Object.keys(trip.days).sort(), before1 = ds[ds.indexOf(d) - 1];

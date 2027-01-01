@@ -52,7 +52,7 @@
           Files.row(app, id), e.innFiles && Files.innRow(e.innFiles),
           e.spots && row('여기서 할 것', Spots.list(app, { ...e, id }, () => event(app, id))), tips(app, id), e.note && row(e.kind === '관광' ? '내 메모' : '메모', para(e.note)),
           e.inn && [row(e.leave ? '출발하는 숙소' : '숙소', h('p', { class: 'strong' }, t.stays[e.inn].label || t.stays[e.inn].name), innUrl(app, e.inn) && link(innUrl(app, e.inn), '숙소까지 길찾기', 'textlink')), inn(app, e.inn, () => event(app, id))],
-          at.guess && row('임시 위치', h('p', null, '정확한 위치가 아니라 근처에 표시했어요')),
+          at.guess && row('대략 위치', h('p', null, '정확한 위치가 아니라 근처에 표시했어요')),
           e.rebook && row('예약', h('p', { class: 'strong' }, '예약도 바꿔야 해요'), todo && h('p', null, '처음 예약: ' + todo.name), text('예약도 바꿨어요', () => Edit.booked(app, id))),
           e.way ? row('가는 법', para(e.way), text('이동시간 고치기', () => Edit.travel(app, id))) : (e.prev || L.startOf(t, e.day)) && row('가는 법', h('p', null, e.stale ? '이동시간을 다시 확인해 주세요' : '아직 적지 않았어요'), text(e.stale ? '확인하기' : '이동시간 적기', () => Edit.travel(app, id))),
           mv && (ways || mv.ticket) && row('다르게 가려면', ways && h('p', null, ways), mv.ticket && h('p', null, '표: ' + mv.ticket)),

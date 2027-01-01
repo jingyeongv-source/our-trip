@@ -23,13 +23,13 @@
     const date = `${L.longDate(day)} · ${L.place(app.trip.days[day])}`;
     if (!n) return h('section', { class: 'hero' }, h('p', { class: 'over' }, date), h('h1', null, '오늘 일정이 끝났어요'), h('p', { class: 'sub' }, '수고했어요'));
     const e = n.event, w = L.what(app.trip, e), night = e.kind === '호텔' && !n.clock;
-    const first = lines(e.way)[0];
+    const first = e.stale && e.prev ? '이동시간 다시 확인' : lines(e.way)[0];
     return h('section', { class: 'hero' },
       h('p', { class: 'over' }, date),
       h('h1', null, h('em', null, night ? '오늘 밤' : n.clock ? L.leftText(n.mins) : '다음은'), ' ', night ? '숙소' : w),
       h('p', { class: 'place' }, e.name),
       h('p', { class: 'sub' }, night ? first : [e.time, first].filter(Boolean).join(' · ')),
-      e.map ? mapLink(e.map, '지도 열기') : h('button', { class: 'btn', onclick: () => Detail.event(app, e.id) }, '자세히 보기'));
+      MapView.info(app, e).url ? mapLink(MapView.info(app, e).url, '길찾기') : h('button', { class: 'btn', onclick: () => Detail.event(app, e.id) }, '자세히 보기'));
   }
 
   function during(app, day, now) {
@@ -46,7 +46,8 @@
             icon('right')));
         }))),
       h('section', null, h('h2', { class: 'label' }, '알아두면 좋아요'),
-        h('div', { class: 'group' }, FOLD.map(([k, name]) => t.days[day][k] && fold(k, name, t.days[day][k].split(/, (?=\d\d:\d\d)/).map(x => h('p', null, x))))))];
+        h('div', { class: 'group' }, FOLD.map(([k, name]) => t.days[day][k] && fold(k, name, t.days[day][k].split(/, (?=\d\d:\d\d)/)
+          .map(x => h('p', null, x)).concat(k === 'must' ? Detail.text('고치기', () => Edit.must(app, day)) : [])))))];
   }
 
   window.Today = function (app, now) {

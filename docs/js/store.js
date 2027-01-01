@@ -35,15 +35,20 @@
       });
     }
   }
-  S.set = function (path, v) {
+  function queue(path, v) {
     if (v === undefined) v = null;
     for (const p of Object.keys(out)) if (p.startsWith(path + '/')) { delete out[p]; localStorage.removeItem(OUT + p); }
     const e = { v, n: last = Math.max(Date.now(), last + 1) };
     out[path] = e;
     if (!put(OUT + path, e) && !warned) { warned = true; S.onFull && S.onFull(); }
     const saved = new Promise(r => { waits[e.n] = r; });   // 서버에 저장되면 'ok', 막히면 'denied'
-    emit(); flush(); return saved;
-  };
+    return saved;
+  }
+  S.set = (path, v) => { const r = queue(path, v); emit(); flush(); return r; };
+  /* 여러 칸을 한 번에. 화면은 한 번만 다시 그려요 */
+  S.setMany = ch => { const r = Object.entries(ch).map(([p, v]) => queue(p, v)); emit(); flush(); return Promise.all(r); };
+  /* 저장하기 전에 결과를 미리 계산해볼 때 */
+  S.preview = ch => { const o = overlay(); for (const [p, v] of Object.entries(ch)) setPath(o, p, structuredClone(v)); return o; };
   S.id = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   S.subscribe = f => subs.push(f);
   S.login = () => { S.error = ''; return backend.login().catch(e => { S.error = /popup-closed|cancelled/.test(e.code || '') ? '' : /network/.test(e.code || '') ? '인터넷 연결을 확인해 주세요' : /popup-blocked/.test(e.code || '') ? '팝업이 막혔어요. 브라우저에서 팝업을 허용해 주세요' : '로그인이 안 됐어요 (' + (e.code || '알 수 없음') + ')'; emit(); }); };

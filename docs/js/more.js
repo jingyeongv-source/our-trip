@@ -58,7 +58,7 @@
     const P = Object.keys(t.pack), got = P.filter(k => app.packed[k] != null ? app.packed[k] : t.pack[k].done).length;
     return [
       h('section', { class: 'hero' }, h('p', { class: 'over' }, p.day ? '오늘 숙소' : '첫 숙소'), h('h1', null, s ? s.name : '비행기에서 자요'), s && h('p', { class: 'sub' }, s.when)),
-      h('section', null, h('div', { class: 'group' }, row('숙소 주소', '', () => stays(app)), row('비상 전화', '', () => sos(app)), row('준비물', `${got}/${P.length}`, () => pack(app)), row('교통표', '', () => rides(app)), row('환율', `1유로 ${won(+t.rates.EUR)}`, () => rates(app)))),
+      h('section', null, h('div', { class: 'group' }, row('바꾼 일정', Edit.list(app).length ? Edit.list(app).length + '개' : '', () => Edit.all(app)), row('숙소 주소', '', () => stays(app)), row('비상 전화', '', () => sos(app)), row('준비물', `${got}/${P.length}`, () => pack(app)), row('교통표', '', () => rides(app)), row('지도 키', app.store.live.mapsKey ? '넣었어요' : '', () => MapView.keyIn(app)), row('환율', `1유로 ${won(+t.rates.EUR)}`, () => rates(app)))),
       h('section', null, h('div', { class: 'group' }, row('로그아웃', '', () => account(app)))),
       s && h('div', { class: 'cta' }, h('button', { class: 'btn', onclick: () => stay(app, id) }, '주소 크게 보기'))];
   };

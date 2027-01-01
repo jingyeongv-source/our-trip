@@ -47,7 +47,7 @@
     return [
       h('section', { class: 'hero' }, h('p', { class: 'over' }, p.day ? '오늘 쓴 돈' : '지금까지 쓴 돈'),
         h('h1', { class: 'num' }, won(p.day ? L.sum(mine.map(W)) : total)),
-        p.day && h('p', { class: 'sub' }, `예상 ${won(L.expected(t, day))} (식비, 교통비)`), p.day && h('p', { class: 'sub' }, `지금까지 모두 ${won(total)}`)),
+        p.day && h('p', { class: 'sub' }, `예상 ${won(L.expected(t, day))} (식비, 교통비)` + (t.lost[day] ? '. 바꾼 일정의 교통비는 뺐어요' : '')), p.day && h('p', { class: 'sub' }, `지금까지 모두 ${won(total)}`)),
       t.spend.length > 0 && h('section', null, h('h2', { class: 'label' }, '누가 냈나요'), h('div', { class: 'group box' }, table(Object.entries(t.members).map(([k, m]) => [m.name, L.sum(t.spend.filter(s => s.by === k).map(W))])))),
       t.spend.length > 0 && h('section', null, h('h2', { class: 'label' }, '쓴 돈'), h('div', { class: 'group' },
         days.map(d => fold('d' + d, d === day ? '오늘' : L.md(d), h('ol', null, t.spend.filter(s => s.day === d).map(s => h('li', null, h('button', { class: 'ev todo', onclick: () => detail(app, s.id) },

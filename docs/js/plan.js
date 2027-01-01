@@ -16,6 +16,7 @@
       modeOf = t.moves; const w = new Set(['버스', '트램', '택시', '페리', '기차', '셔틀', '걷기', '배', ...t.moves.map(m => m.pick).filter(x => /^[가-힣]+$/.test(x || ''))]);
       MODE = new RegExp('(' + [...w].sort((a, b) => b.length - a.length).join('|') + ')(?=[ (에0-9]|$)');
     }
+    if (e.mod.way || e.added) return Detail.lines(e.way)[0].slice(0, 40);
     const parts = String(e.way || '').split(/ · |\n|, |\. /), timed = parts.find(p => MODE.test(p) && /\d+(시간|분)/.test(p)), p = timed || parts.find(p => MODE.test(p));
     if (p) return p.slice(p.search(MODE)).replace(/약 /g, '').trim();
     return parts[0].length <= 12 && !/\d/.test(parts[0]) ? parts[0] : '';
@@ -25,38 +26,32 @@
   function badge(app, e) {
     if (app.done[e.id]) return ['다녀왔어요', 'ok'];
     const b = Detail.book(app, e), go = `${e.note || ''} ${e.way || ''}`.match(/\d{1,2}:\d\d(쯤)? 출발/);
+    if (e.rebook) return ['예약도 바꿔야 해요', 'need'];
     if (b && b.s === '할 일') return ['예약 필요', 'need'];
     if (b && b.s === '확인 필요') return ['예약 확인 필요', 'need'];
     if (/들고/.test(e.bag || '')) return ['캐리어 들고'];
-    if (go) return [go[0]];
+    if (go && !e.mod.time && !e.mod.day) return [go[0]];
     if (b && b.s === '하면 좋음') return ['예약하면 좋아요'];
     return b ? ['예약했어요', 'ok'] : null;
   }
 
-  function add(app, d) {
-    ask({ title: '무엇을 할까요?', placeholder: '예: 젤라토 먹기', cta: '다음', required: '할 일을 적어주세요', save: name =>
-      choose({ title: '어떤 일정인가요?', hint: name, options: ['관광', '밥집', '이동', '호텔'].map(k => ({ value: k, label: k, icon: k })), pick: kind =>
-        ask({ title: '몇 시에 할까요?', hint: name, type: 'time', required: '시간을 골라주세요', cta: '일정에 넣기', save: time => {
-          const id = Store.id(); app.set('add/' + id, { day: d, time, kind, name }); close();
-          toast('일정에 넣었어요', '되돌리기', () => app.set('add/' + id, null));
-        } }) }) });
-  }
   function removed(app, d) {
     sheet('뺀 일정', () => {
       const l = app.trip.removed.filter(e => e.day === d); if (!l.length) return null;
       return [[h('h2', null, '뺀 일정'), h('p', { class: 'how' }, '누르면 다시 넣어요'), h('div', { class: 'choices' }, l.map(e =>
-        h('button', { onclick: () => app.set(`ev/${e.id}/hidden`, null) }, icon(e.kind, 22), h('span', { class: 'grow' }, e.name), h('small', null, e.time))))], null];
+        h('button', { onclick: () => Edit.restore(app, e.id) }, icon(e.kind, 22), h('span', { class: 'grow' }, e.name, h('small', null, [e.time, e.rebook && '예약도 바꿔야 해요', Edit.who(app, e)].filter(Boolean).join(' · '))))))], null];
     }, { live: true });
   }
 
   function card(app, e, no, first, next) {
     const b = badge(app, e), mv = !first && moveText(e), t = about(e);
-    return [mv && h('li', { class: 'mv' }, h('i'), h('span', null, mv)),
+    const route = !first && e.stale && MapView.info(app, e).route, by = (e.added || Object.keys(e.mod).length > 0) && Edit.who(app, e);
+    return [!first && e.stale ? h('li', { class: 'mv again' }, h('span', null, '이동시간 다시 확인'), route && Detail.link(route, '길찾기', 'textlink')) : mv && h('li', { class: 'mv' }, h('span', null, mv)),
       h('li', { class: 'stop' + (app.done[e.id] ? ' done' : ''), 'data-id': e.id, 'data-k': e.kind },
         h('span', { class: no ? 'no' : 'dot', 'aria-label': no ? no + '번' : '지도에 없는 일정' }, no || ''),
         h('p', { class: 'when' }, h('b', null, e.time), ' ', e.kind, next && h('em', null, '다음 일정')),
         h('button', { class: 'card', onclick: () => Detail.event(app, e.id) },
-          h('span', { class: 'main' }, Art.view(app, e), h('span', { class: 'grow' }, h('b', null, e.name), t && h('small', null, t))),
+          h('span', { class: 'main' }, Art.view(app, e), h('span', { class: 'grow' }, h('b', null, e.name), t && h('small', null, t), by && h('small', { class: 'who' }, by))),
           b && h('span', { class: 'badge ' + (b[1] || '') }, b[0])))];
   }
 
@@ -96,6 +91,8 @@
     enter(app, now) { const p = L.phase(app.trip, now), ds = Object.keys(app.trip.days).sort(); if (!day || !app.trip.days[day]) day = p.day || (p.mode === 'after' ? ds[ds.length - 1] : ds[0]); },
     leave() { MapView.leave(); },
     moveText, about, badge, reveal, go,
+    /* 고친 일정을 화면에 보여줘요 */
+    show(id, d) { if (!root.isConnected) return; if (d !== day) go(d); setTimeout(() => reveal(id), 60); },
     view(app) {
       lastApp = app;
       const t = app.trip, ds = Object.keys(t.days).sort(), D = t.days[day], list = L.eventsOf(t, day), no = MapView.numbers(app, day), out = t.removed.filter(e => e.day === day).length;
@@ -104,8 +101,10 @@
       const moved = days.dataset.day !== day; days.dataset.day = day;
       days.replaceChildren(...ds.map(x => h('button', { class: x === day ? 'on' : '', 'aria-pressed': String(x === day), 'aria-label': L.longDate(x), onclick: () => go(x) }, `${+x.slice(8)}일 ${WD[new Date(x + 'T00:00:00Z').getUTCDay()]}`)));
       const s = slide; slide = 0;
-      body.replaceChildren(h('ol', { class: 'line2' + (s > 0 ? ' from-right' : s < 0 ? ' from-left' : '') }, list.map((e, i) => card(app, e, no[e.id], !i, nx && nx.event.id === e.id)).flat().filter(Boolean)),
-        h('div', { class: 'after' }, h('button', { class: 'addbtn', onclick: () => add(app, day) }, '일정 추가하기'), out > 0 && h('button', { class: 'quiet', onclick: () => removed(app, day) }, `뺀 일정 ${out}개 보기`)));
+      body.replaceChildren(...[h('ol', { class: 'line2' + (s > 0 ? ' from-right' : s < 0 ? ' from-left' : '') }, list.map((e, i) => card(app, e, no[e.id], !i, nx && nx.event.id === e.id)).flat().filter(Boolean)),
+        D.must && h('section', { class: 'must' }, h('div', { class: 'pair' }, h('h2', null, '꼭 지킬 시간'), h('button', { class: 'textlink', onclick: () => Edit.must(app, day) }, '고치기')),
+          t.check[day] && h('p', { class: 'strong' }, '일정이 바뀌었어요. 확인해 주세요'), D.must.split(/, (?=\d\d:\d\d)/).map(x => h('p', null, x))),
+        h('div', { class: 'after' }, h('button', { class: 'addbtn', onclick: () => Edit.open(app, null, day) }, '일정 추가하기'), out > 0 && h('button', { class: 'quiet', onclick: () => removed(app, day) }, `뺀 일정 ${out}개 보기`))].filter(Boolean));
       requestAnimationFrame(() => {
         const on = days.querySelector('.on'); if (moved && on) days.scrollTo({ left: on.offsetLeft - (days.clientWidth - on.offsetWidth) / 2, behavior: 'auto' });
         MapView.sync(app, day); active = null; onScroll();

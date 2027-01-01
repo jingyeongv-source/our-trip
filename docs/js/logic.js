@@ -14,8 +14,9 @@
   function mealName(trip, e) {
     const f = trip.food.find(f => f.day === e.day && f.name === e.name && f.rank === '1순위');
     if (f) return f.meal;
-    return e.min < 660 ? '아침' : e.min < 960 ? '점심' : '저녁';
+    return mealAt(e.min);
   }
+  const mealAt = min => min < 660 ? '아침' : min < 960 ? '점심' : '저녁';
   const what = (trip, e) => e.kind === '밥집' ? mealName(trip, e) : e.kind;
 
   function leftText(mins) {
@@ -28,7 +29,7 @@
     const list = Object.keys(trip.days).sort(), first = list[0], last = list[list.length - 1];
     const kr = dateAt(now, KR), eu = dateAt(now, EU);
     if (kr < first) return { mode: 'before', today: kr, dday: gap(kr, first), first };
-    const dep = (trip.days[first].must || '').match(/^(\d\d):(\d\d) 인천 출발/);
+    const DEP = /(\d\d):(\d\d) 인천 출발/, dep = (trip.days[first].must || '').match(DEP) || (trip.days[first].must0 || '').match(DEP);
     if (dep && now < Date.parse(first + 'T' + dep[1] + ':' + dep[2] + ':00+09:00')) return { mode: 'before', today: kr, dday: 0, first };
     if (eu > last) return { mode: 'after' };
     return { mode: 'trip', day: eu < first ? first : eu };
@@ -48,20 +49,76 @@
     const n = gap(today, due);
     return n > 0 ? n + '일 남았어요' : n === 0 ? '오늘까지예요' : -n + '일 지났어요';
   }
-  /* 엑셀 원본(trip) 위에 둘이 고친 내용(live)을 덮어써요. 원본은 바뀌지 않아요. */
+  /* 엑셀 원본(trip) 위에 둘이 고친 내용(live)을 덮어써요. 원본은 바뀌지 않아요.
+     mod: 바뀐 칸 / swap: 다른 장소로 바뀜 / stale: 이동시간을 다시 봐야 함 / rebook: 예약도 바꿔야 함 */
+  const FIELDS = ['day', 'time', 'kind', 'name', 'way', 'note'], KINDS = ['관광', '밥집', '호텔', '이동'], BOOKED = /^(할 일|확인 필요|완료)$/;
+  const order = (a, b) => a.min - b.min || (a.id < b.id ? -1 : 1);
+  const spot = p => p && isFinite(p.lat) && isFinite(p.lng) ? { lat: +p.lat, lng: +p.lng, ...(p.guess ? { guess: true } : {}) } : null;
+  function before(events) {   // 날짜마다 바로 앞 일정
+    const days = {}, out = {}; for (const [id, e] of Object.entries(events)) (days[e.day] ||= []).push({ id, ...e });
+    for (const l of Object.values(days)) l.sort(order).forEach((e, i) => { out[e.id] = i ? l[i - 1].id : ''; });
+    return out;
+  }
   function merge(trip, live) {
     live = live || {};
     const events = {}, removed = [], over = (base, ov) => Object.fromEntries(Object.entries(base || {}).map(([id, x]) => [id, { ...x, ...((ov || {})[id] || {}) }]));
-    const all = { ...trip.events };
-    for (const [id, a] of Object.entries(live.add || {})) if (a && a.day && a.time) all[id] = { ...a, added: true, min: toMin(a.time) };
-    for (const [id, e] of Object.entries(all)) {
-      const o = (live.ev || {})[id] || {}, x = { ...e };
-      if (o.time && o.time !== e.time) { x.was = e.time; x.time = o.time; x.min = toMin(o.time); }
+    const ok = { day: v => !!trip.days[v], time: v => isClock(v), kind: v => KINDS.includes(v), name: v => !!v, way: () => true, note: () => true };
+    const all = [];
+    for (const [id, a] of Object.entries(live.add || {})) if (a && a.name && ok.day(a.day) && isClock(a.time || '')) all.push([id, { ...a, pos: spot(a.pos), added: true, mod: {}, swap: false, min: toMin(a.time) }, a]);
+    for (const [id, e] of Object.entries(trip.events)) {
+      const o = (live.ev || {})[id] || {}, x = { ...e, mod: {}, swap: !!o.swap, by: o.by, at: o.at };
+      for (const f of FIELDS) if (o[f] != null && o[f] !== (e[f] || '') && ok[f](o[f])) { x[f] = o[f]; x.mod[f] = true; }
+      if (x.mod.time) x.min = toMin(x.time);
+      x.pos = spot((live.map || {})[id]);
+      if (o.pos != null) { x.pos = spot(o.pos); x.mod.pos = true; }
+      if (x.swap) { x.mod.swap = true; for (const k of ['alt', 'altMap', 'map', 'status', 'open', 'openUrl']) delete x[k]; if (o.note == null) delete x.note; }
+      if (x.swap || x.mod.day) delete x.bag;
+      if (o.hidden) x.mod.hidden = true;
+      if (Object.keys(x.mod).length) x.base = e;
+      all.push([id, x, o]);
+    }
+    for (const [id, x, o] of all) {
+      x.key = id + (x.mod.day ? '@' + x.day : '') + (x.added || x.swap ? '@' + (x.pos ? x.pos.lat.toFixed(4) + ',' + x.pos.lng.toFixed(4) : x.name) : '');
+      x.bookSig = o.hidden ? 'hidden' : [x.day, x.time, x.key].join('|');
+      x.rebook = !x.added && !!(x.todo || BOOKED.test(x.base && x.base.status || '')) && !!(x.mod.hidden || x.mod.day || x.mod.time || x.swap) && o.bookOk !== x.bookSig;
       if (o.hidden) removed.push({ id, ...x }); else events[id] = x;
     }
+    // 앞 일정이나 장소가 처음과 달라지면 적혀 있던 이동시간과 요금은 숨겨요
+    const was = before(trip.events), now = before(events), lost = {};
+    for (const [id, x, o] of all) if (!o.hidden) {
+      x.prev = now[id]; x.sig = (x.prev ? events[x.prev].key : '-') + '>' + x.key;
+      const mine = x.added ? !!x.way : o.way != null;
+      x.stale = mine ? o.wayFor !== x.sig : x.sig !== (was[id] || '-') + '>' + id || !!(x.mod.time && /\d\d:\d\d/.test(x.way || ''));
+      if (x.stale) delete x.way;
+    }
+    const food = trip.food.map(f => {
+      if (f.rank !== '1순위') return f; const r = Object.entries(trip.events).find(([, e]) => e.day === f.day && e.name === f.name); if (!r) return f;
+      const x = events[r[0]]; if (!x || x.swap) return null;
+      return { ...f, day: x.day, name: x.name, ...(x.mod.time ? { meal: mealAt(x.min) } : {}) };
+    }).filter(Boolean);
+    const moves = trip.moves.filter(m => {
+      const r = Object.entries(trip.events).find(([, e]) => e.day === m.day && e.map && e.map === m.map) || Object.entries(trip.events).find(([, e]) => e.day === m.day && e.time === m.time); if (!r) return true;
+      const x = events[r[0]]; if (x && !x.stale && !x.mod.way) return true; lost[m.day] = true; return false;
+    });
+    const days = over(trip.days, live.day), check = {};
+    for (const [id, e] of Object.entries(trip.events)) { const x = events[id]; if ((!x || x.mod.day || x.mod.time || x.swap) && related(trip.days[e.day].must, e) && !((live.day || {})[e.day] || {}).must) check[e.day] = true; }
+    for (const d of Object.keys(days)) days[d].must0 = trip.days[d].must;
     const spend = Object.entries(live.spend || {}).filter(([, s]) => s && s.day && s.amt).map(([id, s]) => ({ id, ...s }))
       .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.ts || 0) - (a.ts || 0));
-    return { ...trip, events, removed, spend, todos: over(trip.todos, live.todo), stays: over(trip.stays, live.stay), sos: over(trip.sos, live.sos), rates: { ...trip.rates, ...(live.rates || {}) } };
+    return { ...trip, days, events, removed, food, moves, lost, check, spend, todos: over(trip.todos, live.todo), stays: over(trip.stays, live.stay), sos: over(trip.sos, live.sos), rates: { ...trip.rates, ...(live.rates || {}) } };
+  }
+  /* '꼭 지킬 시간'에 나오는 일정인지 */
+  function related(must, e) {
+    const text = [e.time, e.name, e.way, e.note].join(' '), words = e.name.split(/[\s,·→()]+/).filter(w => w.length > 1);
+    return String(must || '').split(/, /).some(s => { const m = s.match(/\d\d:\d\d/); return m ? text.includes(m[0]) : words.some(w => s.includes(w)); });
+  }
+  /* 시간이 겹칠 수 있는 일정. 끝나는 시간이 따로 적혀 있으면 그 시간, 없으면 30분으로 봐요 */
+  function clash(trip, id) {
+    const end = e => { const m = [...`${e.name} `.matchAll(/→ (\d\d:\d\d)/g), ...(e.mod.time || e.mod.day ? [] : String(e.note || '').matchAll(/(\d\d:\d\d)(?:쯤)? 출발/g))].map(x => toMin(x[1])); return Math.max(e.min + (isClock(e.time) ? 30 : 0), ...m); };
+    const x = trip.events[id], l = eventsOf(trip, x.day), i = l.findIndex(e => e.id === id), out = [];
+    const a = l.slice(0, i).reverse().find(e => end(e) > x.min); if (a) out.push(['앞', a]);
+    if (l[i + 1] && end(l[i]) > l[i + 1].min) out.push(['다음', l[i + 1]]);
+    return out;
   }
   const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
   const won = (rates, s) => Math.round(s.amt * (+rates[s.cur] || 0));
@@ -72,6 +129,6 @@
   const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
   const longDate = d => +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일 ' + WD[new Date(d + 'T00:00:00Z').getUTCDay()] + '요일';
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
-  root.Logic = { eventsOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { eventsOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

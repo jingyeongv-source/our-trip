@@ -1,11 +1,29 @@
-/* 일정 지도. Leaflet과 OpenStreetMap을 써서 키나 결제가 필요 없어요. 일정 화면을 열 때만 불러와요. */
+/* 일정 지도(Google Maps JavaScript API만 써요). 일정 탭을 열 때 한 번만 불러오고, 그 뒤로는 핀과 선만 바꿔요.
+   키는 이 파일에 없어요. 로그인한 뒤 Firebase(live/mapsKey)에서만 가져와요. */
 (function () {
-  const { h, icon, sheet, close, toast } = UI, L = Logic, R = Math.PI / 180, LF = window.L;
-  const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  let state = 'idle', map, pins, tiles, line, got = false, me = null, whole = null, fitted = '', shown = [], app, day, full = false, focus = null, cut = 0, W = 38, H = 38;
+  const { h, icon, sheet, close, toast, ask } = UI, L = Logic, R = Math.PI / 180;
+  let state = 'idle', map, layer, lines = [], me = null, whole = false, fitted = '', shown = [], app, day, full = false, focus = null, cut = 0, W = 34, H = 34, host = null;
   const canvas = h('div', { class: 'canvas' }), tools = h('div', { class: 'maptools' }), note = h('div', { class: 'mapnote', role: 'status', hidden: true });
-  const credit = h('a', { class: 'osm', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap contributors');
-  const box = h('div', { class: 'mapbox' }, canvas, note, tools, credit);
+  const box = h('div', { class: 'mapbox' }, canvas, note, tools);
+
+  /* 지도 색. 큰길, 물, 공원, 동네 이름만 연하게 남겨요 */
+  const look = (c, local) => [
+    { elementType: 'geometry', stylers: [{ color: c.land }] }, { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+    { elementType: 'labels.text.fill', stylers: [{ color: c.text }] }, { elementType: 'labels.text.stroke', stylers: [{ color: c.land }, { weight: 3 }] },
+    { featureType: 'administrative', elementType: 'geometry', stylers: [{ visibility: 'off' }] }, { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
+    { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: c.city }] },   // 큰 도시 이름은 더 연하게
+    { featureType: 'landscape', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+    { featureType: 'poi', stylers: [{ visibility: 'off' }] }, { featureType: 'poi.park', elementType: 'geometry', stylers: [{ visibility: 'on' }, { color: c.park }] },
+    { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+    { featureType: 'road', elementType: 'labels', stylers: [{ visibility: local ? 'on' : 'off' }] }, { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+    { featureType: 'road', elementType: 'geometry', stylers: [{ color: c.road }] }, { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: c.high }] },
+    { featureType: 'road.local', stylers: [{ visibility: local ? 'on' : 'off' }] },
+    { featureType: 'water', elementType: 'geometry', stylers: [{ color: c.water }] }, { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: c.wtext }] }, { featureType: 'water', elementType: 'labels.text.stroke', stylers: [{ visibility: 'off' }] }];
+  const LIGHT = { city: '#c3c9d1', land: '#f3f4f6', text: '#8a93a0', park: '#e1f0de', road: '#ffffff', high: '#e3e7ed', water: '#cbe1f6', wtext: '#8fb0cf' };
+  const DARK = { city: '#46505b', land: '#1d2126', text: '#8b95a1', park: '#1f2e27', road: '#2c323a', high: '#39414b', water: '#14283c', wtext: '#5c7f9f' };
+  const media = matchMedia('(prefers-color-scheme: dark)'), dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : media.matches; };
+  const styles = () => look(dark() ? DARK : LIGHT, !!host);
+  media.addEventListener('change', () => { if (map) { map.setOptions({ styles: styles(), backgroundColor: dark() ? DARK.land : LIGHT.land }); paint(); } });
 
   const km = (a, b) => { const x = (b.lng - a.lng) * R * Math.cos((a.lat + b.lat) / 2 * R), y = (b.lat - a.lat) * R; return Math.hypot(x, y) * 6371; };
   const size = l => { const a = l.map(p => p.lat), o = l.map(p => p.lng); return km({ lat: Math.min(...a), lng: Math.min(...o) }, { lat: Math.max(...a), lng: Math.max(...o) }); };
@@ -14,14 +32,14 @@
     const left = [...points], groups = [];
     while (left.length) { const g = [left.shift()]; for (let i = 0; i < g.length; i++) for (let j = left.length - 1; j >= 0; j--) if (km(g[i], left[j]) < 4) g.push(...left.splice(j, 1)); groups.push(g); }
     groups.sort((a, b) => b.length - a.length);
-    return groups.length > 1 && size(groups[0]) < size(points) * .31 ? groups[0] : points;
+    return groups.length > 1 && size(points) > 8 && size(groups[0]) < size(points) * .5 ? groups[0] : points;
   }
   /* 겹친 핀 벌리기: 핀마다 원래 자리에서 가장 가까운 빈자리를 찾아요.
      화면 안의 장소는 화면 밖이나 버튼 아래로 나가지 않아요 */
   const STEPS = []; for (let x = -320; x <= 320; x += 8) for (let y = -320; y <= 320; y += 8) STEPS.push([x, y, x * x + y * y]);
   STEPS.sort((a, b) => a[2] - b[2]);
-  function spread(ps, view) {
-    const out = [], done = [], side = (p, x, y) => { return [x - W / 2, x + W / 2, y - H / 2, y + H / 2 + (p.tag ? 20 : 0)]; };
+  function spread(ps, view, blocks) {
+    const out = [], done = [...(blocks || [])], side = (p, x, y) => { return [x - W / 2, x + W / 2, y - H / 2, y + H / 2 + (p.tag ? 20 : 0)]; };
     const free = b => done.every(d => b[1] <= d[0] || b[0] >= d[1] || b[3] <= d[2] || b[2] >= d[3]);
     for (const i of ps.map((_, i) => i)) {
       const p = ps[i], seen = view && p.x >= view.l && p.x <= view.r && p.y >= view.t && p.y <= view.b;
@@ -33,21 +51,64 @@
   }
 
   function points(a, d) {
-    const t = a.trip, M = a.store.live.map || {}, on = [], off = [];
-    for (const e of L.eventsOf(t, d)) {
-      const m = M[e.id], s = e.kind === '호텔' && t.stays[t.days[d].stay];
-      if (!m) { off.push(e); continue; }
-      on.push({ e, lat: m.lat, lng: m.lng, guess: !!m.guess, addr: (s && s.addr) || '', no: on.length + 1 });
-    }
+    const on = [], off = [];
+    for (const e of L.eventsOf(a.trip, d)) e.pos ? on.push({ e, lat: e.pos.lat, lng: e.pos.lng, guess: !!e.pos.guess, no: on.length + 1 }) : off.push(e);
     return { on, off };
   }
-
-  function dirUrl(p) {
-    const u = p.e.map && new URL(p.e.map), D = 'https://www.google.com/maps/dir/?api=1&destination=';
-    if (p.addr) return D + encodeURIComponent(p.addr);
-    if (u && u.pathname.includes('/dir')) return p.e.map;
-    if (u && u.searchParams.get('query')) return D + encodeURIComponent(u.searchParams.get('query')) + (u.searchParams.get('query_place_id') ? '&destination_place_id=' + u.searchParams.get('query_place_id') : '');
-    return D + p.lat + ',' + p.lng;
+  /* 키가 필요 없는 구글 지도 길찾기 링크. from이 있으면 거기서 출발해요 */
+  function dirUrl(a, e, from) {
+    const t = a.trip, D = new URL('https://www.google.com/maps/dir/?api=1'), P = D.searchParams, changed = e.added || e.swap || e.mod.pos, s = e.kind === '호텔' && t.stays[t.days[e.day].stay], ll = p => p.lat + ',' + p.lng;
+    if (!changed && e.map) {
+      const u = new URL(e.map), q = u.searchParams; if (u.pathname.includes('/dir') && !e.stale) return e.map;
+      const to = s && s.addr && !e.mod.day ? s.addr : q.get('destination') || q.get('query'); if (!to) return e.map;
+      P.set('destination', to); if (to === q.get('query') && q.get('query_place_id')) P.set('destination_place_id', q.get('query_place_id'));
+    } else if (e.pos) P.set('destination', ll(e.pos));
+    else if (changed) P.set('destination', [e.name, t.days[e.day].city].filter(Boolean).join(', '));
+    else return null;
+    if (from && from.pos) P.set('origin', ll(from.pos));
+    return D.href;
+  }
+  /* 그날(없으면 같은 도시의) 시내 가운데 */
+  function near(a, d) {
+    const ds = [d, ...Object.keys(a.trip.days).filter(x => x !== d && a.trip.days[x].city === a.trip.days[d].city)];
+    for (const x of ds) { const l = center(points(a, x).on); if (l.length) return { lat: l.reduce((s, p) => s + p.lat, 0) / l.length, lng: l.reduce((s, p) => s + p.lng, 0) / l.length }; }
+    return null;
+  }
+  /* 고치기 창의 작은 지도: 누르거나 핀을 끌어서 위치를 골라요.
+     새 지도를 만들지 않고, 이미 불러온 지도를 잠깐 이 창으로 옮겨서 써요 */
+  let P = null;
+  function picker(o) {
+    const c = h('div', { class: 'pickmap' }), msg = h('div', { class: 'mapnote' }), el = h('div', { class: 'pickbox' }, c, msg);
+    const me = { c, msg, old: o.old, near: o.near, pos: o.pos, take(q) { me.pos = { lat: q.lat(), lng: q.lng() }; layer.draw(); o.pick(me.pos); },
+      view() { const v = me.pos || me.near; if (v) { map.setZoom(me.pos ? 16 : 13); map.setCenter({ lat: v.lat, lng: v.lng }); } } };
+    new ResizeObserver(() => c.clientWidth ? grab(me) : c.isConnected || release(me)).observe(c);
+    return { el, set(p) { me.pos = p; if (host === me) { me.view(); layer.draw(); } } };
+  }
+  function grab(p) {
+    P = p; if (host === p) return;
+    if (state !== 'ready') {
+      const w = why(), t = state === 'loading' ? '지도를 불러오고 있어요' : w ? w.short : '';
+      return p.msg.replaceChildren(h('p', null, t || '지도에서 위치를 고를 수 있어요'), ...(t ? [] : [h('button', { class: 'textlink', type: 'button', onclick: () => { open(); grab(p); } }, '지도 열기')]));
+    }
+    host = p; p.msg.hidden = true; p.c.append(canvas); lines.forEach(x => x.setMap(null)); lines = [];
+    map.setOptions({ gestureHandling: 'greedy', styles: styles() }); p.view(); layer.draw();
+  }
+  function release(p) {
+    if (P === p) P = null; if (host !== p) return;
+    host = null; box.prepend(canvas); map.setOptions({ gestureHandling: full ? 'greedy' : 'none', styles: styles() }); fitted = ''; paint();
+  }
+  function drawPick(px, pr) {
+    const at = q => `left:${q.x}px;top:${q.y}px`, p = host.pos, out = [];
+    if (host.old && !(p && km(p, host.old) < .005)) out.push(h('i', { class: 'was', style: at(px(host.old)) }));
+    if (p) {
+      const b = h('button', { class: 'drop', type: 'button', 'aria-label': '끌어서 위치 옮기기', style: at(px(p)) }, h('i')); let s = null;
+      google.maps.OverlayView.preventMapHitsAndGesturesFrom(b);
+      b.addEventListener('pointerdown', e => { const q = px(p); s = { x: e.clientX, y: e.clientY, q }; b.setPointerCapture(e.pointerId); });
+      b.addEventListener('pointermove', e => { if (s) { s.to = { x: s.q.x + e.clientX - s.x, y: s.q.y + e.clientY - s.y }; b.style.left = s.to.x + 'px'; b.style.top = s.to.y + 'px'; } });
+      b.addEventListener('pointerup', () => { const t = s && s.to; s = null; if (t) host.take(pr.fromDivPixelToLatLng(new google.maps.Point(t.x, t.y))); });
+      out.push(b);
+    }
+    return out;
   }
   /* 지도 데이터 넣기: live/map 한 칸만 쓰기 때문에 체크, 예약번호, 경비는 그대로예요 */
   function parse(text, trip) {
@@ -82,84 +143,132 @@
   }
 
   const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
-  const fail = () => { state = 'failed'; if (full) history.back(); paint(); };
-  const OFF = { dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, tapHold: false };
-  function base(el, opt) {
-    const m = LF.map(el, { zoomControl: false, attributionControl: false, zoomAnimation: false, zoomSnap: .5, maxZoom: 19, ...opt }).setView([45, 10], 4);
-    return [m, LF.tileLayer(TILES, { maxZoom: 19 }).addTo(m)];
+  /* 아껴 쓰기: 이 기기에서 지도를 연 횟수를 세고, 하루 50번이 넘으면 열지 않아요 */
+  const MAX = 50, COUNT = 'maps-count', today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-'); };
+  let mem = { d: '', n: 0 };
+  const used = () => { let c = mem; try { c = JSON.parse(localStorage.getItem(COUNT)) || mem; } catch {} return c.d === today() ? Math.max(+c.n || 0, mem.d === c.d ? mem.n : 0) : 0; };
+  const count = () => { mem = { d: today(), n: used() + 1 }; try { localStorage.setItem(COUNT, JSON.stringify(mem)); } catch {} };
+  const key = () => (app.store.live.mapsKey || '').trim();
+  function load() {
+    if (window.google && google.maps && google.maps.importLibrary) return Promise.resolve();
+    return new Promise((ok, no) => {
+      window.__mapsReady = ok;
+      const s = h('script', { src: 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key()) + '&v=weekly&language=ko&loading=async&callback=__mapsReady', async: true });
+      s.onerror = () => { s.remove(); no(); }; document.head.append(s); setTimeout(no, 15000);
+    });
   }
-  function open() {
-    [map, tiles] = base(canvas, OFF); pins = h('div', { class: 'pins' }); map.getPane('markerPane').append(pins);
-    // 지도 그림을 하나도 못 받으면 안내를 보여줘요
-    tiles.on('tileload', () => { got = true; }).on('load', () => { got || fail(); });
-    let raf = 0; map.on('zoom viewreset moveend', () => { raf = raf || requestAnimationFrame(() => { raf = 0; drawPins(); }); });
-    map.on('click', () => full || expand()); state = 'ready'; fitted = '';
+  const fail = w => { if (state === w) return; state = w; if (full) history.back(); if (host) { const p = host; release(p); P = p; } paint(); if (P) { P.msg.hidden = false; grab(P); } };
+  window.gm_authFailure = () => state === 'limit' || fail('denied');
+  // 구글은 한도 초과 같은 이유를 콘솔에만 적어줘서, 그 글을 보고 알맞은 안내를 보여줘요
+  const log = console.error; console.error = (...a) => { const m = /Google Maps.*?(\w+MapError)/.exec(String(a[0])); if (m) fail(m[1] === 'OverQuotaMapError' ? 'limit' : 'denied'); log.apply(console, a); };
+  async function open() {
+    if (state !== 'idle') return; if (!map && used() >= MAX) return fail('cap'); state = 'loading';
+    try {
+      await load(); const { Map, OverlayView } = await google.maps.importLibrary('maps'); if (state !== 'loading') return;
+      if (!map) {
+        count(); map = new Map(canvas, { center: { lat: 45, lng: 10 }, zoom: 4, maxZoom: 19, disableDefaultUI: true, clickableIcons: false, keyboardShortcuts: false, gestureHandling: 'none', isFractionalZoomEnabled: true, styles: styles(), backgroundColor: dark() ? DARK.land : LIGHT.land });
+        layer = new (class extends OverlayView {
+          onAdd() { this.el = h('div', { class: 'pins' }); this.getPanes().overlayMouseTarget.append(this.el); }
+          onRemove() { this.el.remove(); }
+          draw() { drawPins(this); }
+        })();
+        layer.setMap(map); map.addListener('click', e => host ? host.take(e.latLng) : full || expand());
+      }
+      state = 'ready'; fitted = ''; paint(); P && P.c.clientWidth && grab(P);
+    } catch { fail('failed'); }
   }
-  function drawPins() {
-    const px = p => map.latLngToLayerPoint([p.lat, p.lng]), o0 = map.containerPointToLayerPoint([0, 0]), ox = o0.x, oy = o0.y;
-    W = H = full ? 48 : 38;
+  function drawPins(l) {
+    const pr = l.getProjection(); if (!pr || !l.el) return;
+    const ll = p => new google.maps.LatLng(p.lat, p.lng), px = p => pr.fromLatLngToDivPixel(ll(p));
+    if (host) return l.el.replaceChildren(...drawPick(px, pr));
+    const z = { lat: 0, lng: 0 }, c0 = pr.fromLatLngToContainerPixel(ll(z)), d0 = px(z), ox = d0.x - c0.x, oy = d0.y - c0.y, cw = canvas.clientWidth, ch = canvas.clientHeight;
+    W = H = full ? 48 : 34;
     const ps = shown.map(p => { const q = px(p); return { x: q.x, y: q.y, tag: p.guess }; });
-    const o = spread(ps, full ? { l: ox + 4, r: ox + canvas.clientWidth - 4, t: oy + 76, b: oy + canvas.clientHeight - 96 } : { l: ox + 4, r: ox + canvas.clientWidth - 4, t: oy + 4, b: oy + canvas.clientHeight - 20 });
-    pins.replaceChildren(...shown.flatMap((p, i) => {
+    const btn = [...tools.querySelectorAll('button')].map(b => [ox + b.offsetLeft - 2, ox + b.offsetLeft + b.offsetWidth + 2, oy + b.offsetTop - 2, oy + b.offsetTop + b.offsetHeight + 2]);
+    const o = spread(ps, full ? { l: ox + 4, r: ox + cw - 4, t: oy + 76, b: oy + ch - 96 } : { l: ox + 2, r: ox + cw - 2, t: oy + 2, b: oy + ch - 24 }, full ? [] : btn);
+    l.el.replaceChildren(...shown.flatMap((p, i) => {
       const a = ps[i], b = o[i], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy), at = (x, y) => `left:${x}px;top:${y}px`;
       const btn = h('button', { class: 'pin' + (p.guess ? ' guess' : '') + (p.e.id === focus ? ' on' : ''), 'data-id': p.e.id, 'data-k': p.e.kind, 'aria-label': `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}${p.guess ? ' 임시 위치' : ''}`, style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
         onclick: () => full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id) }, h('span', null, p.no), p.guess && h('i', null, '임시 위치'));
-      LF.DomEvent.disableClickPropagation(btn);
+      google.maps.OverlayView.preventMapHitsFrom(btn);
       return [d > 6 && h('i', { class: 'lead', style: `${at(b.x, b.y)};width:${d}px;transform:rotate(${Math.atan2(dy, dx)}rad)` }), d > 6 && h('i', { class: 'spot', style: at(a.x, a.y) }), btn];
     }).filter(Boolean), ...(me ? [(q => h('i', { class: 'me', 'aria-label': '내 위치', style: `left:${q.x}px;top:${q.y}px` }))(px(me))] : []));
   }
   function fit(l) {
-    const PAD = .002, v = Math.min(150, canvas.clientHeight * .3);   // 너무 가까이 당겨지지 않게 둘레를 조금 둬요
-    const b = LF.latLngBounds(l.flatMap(p => [[p.lat + PAD, p.lng + PAD], [p.lat - PAD, p.lng - PAD]]));
-    const [x, t, u] = !full ? [40, 30, 36] : whole && l.length > 4 ? [90, v, v] : [48, 110, 130];
-    map.fitBounds(b, { animate: false, maxZoom: 17, paddingTopLeft: [x, t], paddingBottomRight: [x, u] });
+    const b = new google.maps.LatLngBounds(), PAD = .0015, v = Math.min(150, canvas.clientHeight * .3);   // 너무 가까이 당겨지지 않게 둘레를 조금 둬요
+    l.forEach(p => { b.extend({ lat: p.lat + PAD, lng: p.lng + PAD }); b.extend({ lat: p.lat - PAD, lng: p.lng - PAD }); });
+    const [x, t, u] = !full ? [32, 26, 44] : whole && l.length > 4 ? [90, v, v] : [48, 110, 130];
+    map.fitBounds(b, { top: t, bottom: u, left: x, right: x });
+  }
+  /* 비행기나 도시 간 기차로 가는 구간은 선을 긋지 않아요 */
+  function routes(a, d, on) {
+    const all = L.eventsOf(a.trip, d), out = []; let run = on.slice(0, 1);
+    for (let i = 1; i < on.length; i++) {
+      const p = on[i - 1], q = on[i], from = all.findIndex(e => e.id === p.e.id), to = all.findIndex(e => e.id === q.e.id);
+      const ride = all.slice(from + 1, to + 1).map(e => [e.name, e.way, e.base && e.base.way].join(' ')).join(' ');
+      if (km(p, q) > 15 && /✈|비행기|기차/.test(ride)) { out.push(run); run = [q]; } else run.push(q);
+    }
+    out.push(run); return out.filter(l => l.length > 1);
   }
   function paint() {
-    if (!app) return;
-    const w = why(); note.hidden = !w; canvas.style.visibility = w ? 'hidden' : ''; tools.hidden = credit.hidden = !!w;
+    if (!app || host) return;
+    const w = why(); note.hidden = !w; canvas.style.visibility = w ? 'hidden' : ''; tools.hidden = !!w;
     if (w) { note.replaceChildren(h('p', null, w.text), ...(w.btn ? [h('button', { class: 'textlink', onclick: w.act }, w.btn)] : [])); return; }
-    if (!canvas.clientWidth) return;
-    if (state === 'idle') open();
-    const { on } = points(app, day), city = center(on), far = on.length - city.length, ph = L.phase(app.trip, app.now()), n = ph.day === day && L.nextEvent(app.trip, day, app.now(), app.done);
-    if (whole === null) whole = !!n && on.some(p => p.e.id === n.event.id && !city.includes(p));   // 다음 갈 곳이 멀리 있으면 처음부터 다 보여줘요
-    shown = on; line && line.remove();
-    line = on.length > 1 && LF.polyline(on.map(p => [p.lat, p.lng]), { color: css('--route'), weight: 2.5, opacity: .85, dashArray: '5 7', interactive: false }).addTo(map);
-    drawPins();
-    const key = [day, whole, full, on.map(p => p.lat + ',' + p.lng)].join('|'); if (key !== fitted && on.length) { fitted = key; fit(whole ? on : city); }
-    const b = (t, f, c) => h('button', { class: c || '', onclick: f }, t);
-    tools.replaceChildren(...(full ? [h('div', { class: 'row' }, b('닫기', () => history.back()), far > 0 && b(whole ? '시내만 보기' : `멀리 있는 ${far}곳도 보기`, () => { whole = !whole; paint(); })), h('div', { class: 'row low' }, h('span'), b('내 위치', locateMe))]
-      : [h('button', { class: 'grow2', 'aria-label': '지도 크게 보기', onclick: expand }, icon('expand', 22))]));
+    if (state === 'idle') { tools.replaceChildren(h('p', null, '지도를 불러오고 있어요')); return open(); }
+    if (state !== 'ready' || !canvas.clientWidth) return;
+    const { on } = points(app, day), city = center(on), far = on.length - city.length;
+    shown = on; lines.forEach(x => x.setMap(null));
+    const dot = { icon: { path: 'M 0,-1 0,1', strokeOpacity: .8, strokeColor: css('--route'), strokeWeight: 1.5, scale: 2 }, offset: '0', repeat: '8px' };
+    lines = routes(app, day, on).map(l => new google.maps.Polyline({ map, path: l.map(p => ({ lat: p.lat, lng: p.lng })), strokeOpacity: 0, clickable: false, icons: [dot] }));
+    const b = (t, f, c) => h('button', { class: c || '', onclick: f }, t), all = c => far > 0 && b(whole ? '시내만 보기' : '전체 보기', () => { whole = !whole; paint(); }, c);
+    tools.replaceChildren(...(full ? [h('div', { class: 'row' }, b('닫기', () => history.back()), all()), h('div', { class: 'row low' }, h('span'), b('내 위치', locateMe))]
+      : [all('all'), h('button', { class: 'grow2', 'aria-label': '지도 크게 보기', onclick: expand }, icon('expand', 22))]).filter(Boolean));
+    layer.draw();
+    const k = [day, whole, full, on.map(p => p.lat + ',' + p.lng)].join('|'); if (k !== fitted && on.length) { fitted = k; fit(whole ? on : city); }
   }
   /* 지도를 누르면 전체 화면으로. 휴대폰 뒤로 가기로도 닫혀요 */
-  function setFull(x) { full = x; me = null; document.body.classList.toggle('mapfull', x); if (map) { for (const k of ['dragging', 'touchZoom', 'scrollWheelZoom', 'doubleClickZoom']) map[k] && map[k][x ? 'enable' : 'disable'](); map.invalidateSize({ animate: false, pan: false }); } shift(); fitted = ''; paint(); }
+  function setFull(x) { full = x; me = null; document.body.classList.toggle('mapfull', x); map && map.setOptions({ gestureHandling: x ? 'greedy' : 'none' }); shift(); fitted = ''; paint(); }
   function expand() { if (full || state !== 'ready') return; history.pushState({ full: 1 }, ''); setFull(true); }
   addEventListener('popstate', e => { if (full && !(e.state && e.state.full)) setFull(false); });
-  const shift = () => { const t = full ? '' : `translateY(${cut / 2}px)`; canvas.style.transform = t; note.style.transform = t; };
-  /* 줄어든 지도에서는 지금 보는 일정의 핀을 가운데로 */
+  const shift = () => { note.style.transform = full ? '' : `translateY(${cut / 2}px)`; };
+  /* 줄어든 지도에서는 지금 보는 일정의 핀을 보이는 부분 가운데로 */
   function follow() {
-    if (state !== 'ready' || full) return; const p = shown.find(p => p.e.id === focus);
-    if (cut > 60 && p) { map.panTo([p.lat, p.lng]); fitted = 'pan'; } else if (cut < 20 && fitted === 'pan') { fitted = ''; paint(); }
+    if (state !== 'ready' || full || host) return; const p = shown.find(p => p.e.id === focus);
+    if (cut > 60 && p) {
+      const y = Math.log(Math.tan(Math.PI / 4 + p.lat * R / 2)) + cut / 2 * 2 * Math.PI / (256 * 2 ** map.getZoom());
+      map.panTo({ lat: (2 * Math.atan(Math.exp(y)) - Math.PI / 2) / R, lng: p.lng }); fitted = 'pan';
+    } else if (cut < 20 && fitted === 'pan') { fitted = ''; paint(); }
   }
   function locateMe() {
     if (!navigator.geolocation) return toast('이 기기에서는 위치를 알 수 없어요');
     toast('내 위치를 찾고 있어요');
-    navigator.geolocation.getCurrentPosition(p => { me = { lat: p.coords.latitude, lng: p.coords.longitude }; document.querySelector('.toast')?.remove(); map.setView([me.lat, me.lng], Math.max(map.getZoom(), 15)); drawPins(); },
+    navigator.geolocation.getCurrentPosition(p => { me = { lat: p.coords.latitude, lng: p.coords.longitude }; document.querySelector('.toast')?.remove(); if (map.getZoom() < 15) map.setZoom(15); map.panTo(me); layer.draw(); },
       e => toast(e.code === 1 ? '위치 권한이 꺼져 있어요. 휴대폰 설정에서 켤 수 있어요' : '지금은 위치를 찾지 못했어요'), { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
   }
 
-  const WHY = { offline: '인터넷이 없어서 지도를 못 보여드려요. 일정은 그대로 볼 수 있어요', failed: '지도를 불러오지 못했어요. 일정은 그대로 볼 수 있어요' };
+  /* 키 넣기: live/mapsKey 한 칸만 저장해요. 로그인한 두 사람만 읽을 수 있어요 */
+  function keyIn(a) {
+    app = a; const cur = key();
+    ask({ title: '구글 지도 키', hint: 'Google Cloud에서 만든 키를 붙여넣어 주세요. 로그인한 두 사람만 볼 수 있게 저장돼요', current: key, cta: '저장', placeholder: 'AIza…', check: v => v && !/^[\w.-]{30,120}$/.test(v) && '키가 아닌 것 같아요. 처음부터 끝까지 복사했는지 봐주세요',
+      save: async v => { close(); if (v === cur) return; const r = await app.set('mapsKey', v || null); if (r === 'denied') return; toast(v ? '지도 키를 저장했어요' : '지도 키를 지웠어요'); if (map || !/idle/.test(state)) setTimeout(() => location.reload(), 600); } });
+  }
+  const again = () => { if (state === 'failed') state = 'idle'; paint(); }, STAY = '. 일정은 그대로 볼 수 있어요';
+  const WHY = { nokey: ['구글 지도 키를 넣으면 지도가 보여요', '지도 키 넣기', () => keyIn(app)], offline: ['인터넷이 없어서 지도를 못 보여드려요' + STAY, '다시 불러오기', again], failed: ['지도를 불러오지 못했어요' + STAY, '다시 불러오기', again],
+    cap: [`오늘 이 기기에서 지도를 ${MAX}번 열어서 쉬고 있어요${STAY}. 내일 다시 나와요`], limit: ['오늘 지도 사용 한도를 다 썼어요' + STAY + '. 내일 다시 나와요'], denied: ['지도를 쓸 수 없어요. 키 설정을 확인해 주세요' + STAY, '지도 키 확인하기', () => keyIn(app)] };
   /* 지도를 보여줄 수 없는 이유. 없으면 지도를 보여줘요 */
   function why() {
-    if (!app.store.live.map) return { text: '지도 데이터를 아직 넣지 않았어요', btn: '지도 데이터 넣기', act: pick };
-    const w = navigator.onLine === false || app.offline ? 'offline' : state === 'failed' ? state : '';
-    return w && { text: WHY[w], btn: '다시 불러오기', act: () => { if (state === 'failed') { state = 'ready'; tiles.redraw(); } paint(); } };
+    if (!app.store.live.map) return { text: '지도 데이터를 아직 넣지 않았어요', short: '지도 없이 좌표를 붙여넣을 수 있어요', btn: '지도 데이터 넣기', act: pick };
+    if (state === 'cap' && used() < MAX) state = 'idle';   // 날짜가 바뀌면 다시 열어요
+    const w = /cap|limit|denied/.test(state) ? state : !key() ? 'nokey' : navigator.onLine === false || app.offline ? 'offline' : state === 'failed' ? state : '';
+    return w && { text: WHY[w][0], short: w === 'offline' ? '지도는 인터넷이 필요해요. 좌표는 붙여넣을 수 있어요' : '지금은 지도를 쓸 수 없어요. 좌표는 붙여넣을 수 있어요', btn: WHY[w][1], act: WHY[w][2] };
   }
   window.MapView = {
-    box, points, center, spread, km, parse, pick, isFull: () => full,
+    box, points, center, spread, km, parse, pick, picker, near, keyIn, routes, isFull: () => full,
     /* 지도와 일정이 같이 쓰는 번호. 지도 데이터가 없으면 순서대로 매겨요 */
-    numbers(a, d) { const has = a.store.live.map, l = has ? points(a, d).on.map(p => p.e) : L.eventsOf(a.trip, d); return Object.fromEntries(l.map((e, i) => [e.id, i + 1])); },
-    info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, addr: p && p.addr, url: p ? dirUrl(p) : e.map }; },
-    sync(a, d) { app = a; if (d !== day) { day = d; whole = null; } paint(); },
+    numbers(a, d) { const l = a.store.live.map ? points(a, d).on.map(p => p.e) : L.eventsOf(a.trip, d); return Object.fromEntries(l.map((e, i) => [e.id, i + 1])); },
+    /* url: 길찾기, route: 바로 앞 일정에서 출발하는 길찾기 */
+    info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev]) }; },
+    sync(a, d) { app = a; if (d !== day) { day = d; whole = false; } paint(); },
     focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.id === id)); follow(); },
     shrink(c) { if (c === cut) return; cut = c; shift(); follow(); },
     leave() { if (full) history.back(); me = null; },

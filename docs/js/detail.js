@@ -7,7 +7,7 @@
   const link = (url, text, cls) => h('a', { class: cls || 'btn', href: url, target: '_blank', rel: 'noopener' }, text);
   const row = (k, ...v) => h('div', { class: 'info' }, h('dt', null, k), h('dd', null, v));
   const text = (t, f, cls) => h('button', { class: cls || 'textlink', onclick: f }, t);
-  const book = (app, e) => { const s = e.todo ? app.trip.todos[e.todo].status : e.status; return s ? { s, text: BOOK[s] || s } : null; };
+  const book = (app, e) => { if (e.swap) return null; const s = e.todo ? app.trip.todos[e.todo].status : e.status; return s ? { s, text: BOOK[s] || s } : null; };
 
   function event(app, id) {
     sheet('일정', () => {
@@ -23,27 +23,21 @@
         h('button', { class: 'packrow', role: 'checkbox', 'aria-checked': String(done), onclick: () => app.set('done/' + id, done ? null : true) }, h('span', { class: 'check' + (done ? ' on' : '') }, h('i', null, icon('check', 18))), h('b', null, '다녀왔어요')),
         h('dl', null,
           at.guess && row('임시 위치', h('p', null, '정확한 위치가 아니라 근처에 표시했어요')),
-          e.was && row('바꾼 시간', h('p', null, `원래 ${e.was}였어요`)),
-          e.way && row('가는 법', para(e.way)),
+          e.rebook && row('예약', h('p', { class: 'strong' }, '예약도 바꿔야 해요'), todo && h('p', null, '처음 예약: ' + todo.name), text('예약도 바꿨어요', () => Edit.booked(app, id))),
+          e.way ? row('가는 법', para(e.way)) : e.stale && e.prev && row('가는 법', h('p', null, '이동시간 다시 확인'), at.route && link(at.route, '앞 일정에서 길찾기', 'textlink')),
           mv && (ways || mv.ticket) && row('다르게 가려면', ways && h('p', null, ways), mv.ticket && h('p', null, '표: ' + mv.ticket)),
           b && row('예약', h('p', null, b.text), b.s !== '완료' && e.open && !/예약 끝/.test(e.open) && para(e.open), b.s !== '완료' && e.openUrl && link(e.openUrl, '예약 사이트 열기', 'textlink')),
           todo && row('예약번호', todo.code && h('p', { class: 'code' }, todo.code), text(todo.code ? '예약번호 고치기' : '예약번호 적기', () => code(app, e.todo, () => event(app, id)))),
           e.note && row('메모', para(e.note)),
           e.alt && row('자리 없으면', h('p', { class: 'strong' }, e.alt), alt && h('p', null, `★${alt.rating} · ${alt.menu}`), alt && alt.hours && h('p', null, '영업시간 ' + alt.hours), e.altMap && link(e.altMap, '2순위 지도 열기', 'textlink')),
           food && food.hours && row('영업시간', h('p', null, food.hours)),
-          e.bag && row('캐리어', h('p', null, e.bag.replace('🧳 ', '')))),
-        h('div', { class: 'two' }, text('시간 고치기', () => time(app, id), 'soft'), text('일정에서 빼기', () => {
-          app.set(`ev/${id}/hidden`, true); close(); toast('일정에서 뺐어요', '되돌리기', () => app.set(`ev/${id}/hidden`, null));
-        }, 'soft')),
-        h('div', { class: 'two' }, text(photo ? '사진 바꾸기' : '내 사진 넣기', () => Art.pick(app, id), 'soft'), photo && text('사진 지우기', () => app.set('photo/' + id, null), 'soft'))],
+          e.bag && row('캐리어', h('p', null, e.bag.replace('🧳 ', ''))),
+          e.base && row('처음 일정', h('p', null, `${L.md(e.base.day)} ${e.base.time} ${e.base.name}`), text('처음 일정으로 되돌리기', () => Edit.reset(app, id)))),
+        Edit.who(app, e) && h('p', { class: 'foot' }, (e.added ? '넣은 사람과 시간: ' : '바꾼 사람과 시간: ') + Edit.who(app, e)),
+        h('div', { class: 'two' }, text('고치기', () => Edit.open(app, id), 'soft'), text('다른 날로 옮기기', () => Edit.move(app, id), 'soft')),
+        h('div', { class: 'two bare' }, text('일정에서 빼기', () => Edit.remove(app, id), 'soft'), text(photo ? '사진 바꾸기' : '내 사진 넣기', () => Art.pick(app, id), 'soft'), photo && text('사진 지우기', () => app.set('photo/' + id, null), 'soft'))],
       at.url ? link(at.url, '길찾기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];
     }, { live: true });
-  }
-  function time(app, id) {
-    const e = app.trip.events[id], now = () => { const x = app.trip.events[id]; return x && L.isClock(x.time) ? x.time : ''; };
-    const write = v => { app.set(e.added ? `add/${id}/time` : `ev/${id}/time`, v); event(app, id); };
-    ask({ title: '몇 시로 바꿀까요?', hint: e.name, type: 'time', current: now, required: '시간을 골라주세요', save: write,
-      skip: e.was && !e.added && [`원래 시간(${e.was})으로 되돌리기`, () => write(null)] });
   }
   function code(app, id, after) {
     ask({ title: '예약번호를 적어주세요', hint: app.trip.todos[id].name, current: () => app.trip.todos[id].code, placeholder: '예약번호',
@@ -51,7 +45,7 @@
   }
   function todo(app, id) {
     sheet('할 일', () => {
-      const t = app.trip.todos[id], done = t.status === '완료', site = Object.values(app.trip.events).find(e => e.todo === id && e.openUrl);
+      const t = app.trip.todos[id], done = t.status === '완료', mine = [...Object.entries(app.trip.events).map(([k, e]) => ({ ...e, id: k })), ...app.trip.removed].filter(e => e.todo === id), turn = mine.filter(e => e.rebook), site = Object.values(app.trip.events).find(e => e.todo === id && e.openUrl);
       const finish = () => {
         app.set(`todo/${id}/status`, '완료');
         if (t.code || /서류|준비/.test(t.kind)) { close(); return toast('하나 끝냈어요', '되돌리기', () => app.set(`todo/${id}/status`, t.status)); }
@@ -61,7 +55,8 @@
       return [[
         h('p', { class: 'kind' }, t.kind + ' · ' + (done ? '끝냈어요' : L.dueDate(t))), h('h2', null, t.name), t.how && h('p', { class: 'how' }, t.how),
         h('dl', null,
-          row('쓰는 날', h('p', null, L.longDate(t.day))),
+          turn.length > 0 && row('일정이 바뀌었어요', h('p', { class: 'strong' }, '예약도 바꿔야 해요'), turn.map(e => h('p', null, e.mod.hidden ? `${e.name} 일정을 뺐어요` : `${L.md(e.day)} ${e.time} ${e.name}`)), text('예약도 바꿨어요', () => turn.forEach(e => Edit.booked(app, e.id)))),
+          row('쓰는 날', h('p', null, L.longDate(mine.length === 1 ? mine[0].day : t.day))),
           !done && t.basis === '권장' && row('날짜 기준', h('p', null, '공식 마감일이 아니라 권장하는 날이에요')),
           site && row('예약하는 곳', link(site.openUrl, '예약 사이트 열기', 'textlink')),
           row('예약번호', t.code && h('p', { class: 'code' }, t.code), text(t.code ? '예약번호 고치기' : '예약번호 적기', () => code(app, id, () => todo(app, id))))) ],

@@ -59,7 +59,7 @@
     const key = e => {
       if (e.key === 'Escape') close();
       if (e.key !== 'Tab') return;
-      const f = [...box.querySelectorAll('a[href],button,input')]; if (!f.length) return;
+      const f = [...box.querySelectorAll('a[href],button,input,select,textarea,summary')].filter(x => x.offsetParent); if (!f.length) return;
       const a = document.activeElement, last = f[f.length - 1];
       if (e.shiftKey && (a === f[0] || a === box)) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && a === last) { e.preventDefault(); f[0].focus(); }
@@ -84,7 +84,7 @@
     document.body.append(wrap); document.body.classList.add('locked'); document.addEventListener('keydown', key);
     history.pushState({ sheet: 1 }, '');           // 휴대폰 뒤로 가기로도 닫혀요
     wrap.offsetHeight; wrap.classList.add('on'); box.focus({ preventScroll: true });
-    box.querySelector('input') && box.querySelector('input').focus({ preventScroll: true });
+    !opt.watch && box.querySelector('input') && box.querySelector('input').focus({ preventScroll: true });
   }
   let closing = false;
   function close() { if (cur && !closing) { closing = true; history.back(); } }
@@ -96,10 +96,11 @@
   /* 글자 하나 적기. current()가 바뀌면 쓰던 글은 두고 알려만 줘요 */
   function ask(o) {
     const now = () => (o.current && o.current()) || '', start = now();
-    const input = h('input', { type: o.type || 'text', value: o.value != null ? o.value : start, placeholder: o.placeholder, 'aria-label': o.title, maxlength: 200, autocomplete: 'off', enterkeyhint: 'done', min: o.min, max: o.max });
+    const input = o.multi ? h('textarea', { rows: 4, maxlength: 400, 'aria-label': o.title }) : h('input', { type: o.type || 'text', value: o.value != null ? o.value : start, placeholder: o.placeholder, 'aria-label': o.title, maxlength: 200, autocomplete: 'off', enterkeyhint: 'done', min: o.min, max: o.max });
+    if (o.multi) input.value = start;
     const note = h('p', { class: 'note', role: 'status' });
-    const save = () => { const v = input.value.trim(); if (!v && o.required) { note.textContent = o.required; input.focus(); return; } o.save(v); };
-    input.addEventListener('keydown', e => e.key === 'Enter' && !e.isComposing && save());
+    const save = () => { const v = input.value.trim(); if (!v && o.required) { note.textContent = o.required; input.focus(); return; } const bad = o.check && o.check(v); if (bad) { note.textContent = bad; input.focus(); return; } o.save(v); };
+    input.addEventListener('keydown', e => e.key === 'Enter' && !o.multi && !e.isComposing && save());
     sheet(o.title, () => [[head(o.title, o.hint), input, note], [h('button', { class: 'btn', onclick: save }, o.cta || '저장하기'), o.skip && h('button', { class: 'quiet', onclick: o.skip[1] }, o.skip[0])]],
       { watch: () => { const n = now(); if (n !== start) note.textContent = n ? `상대방이 방금 '${n}'(으)로 적었어요. 저장하면 내 글로 바뀌어요` : '상대방이 방금 지웠어요'; } });
     input.focus({ preventScroll: true });
@@ -137,7 +138,7 @@
   function toast(msg, label, act) {
     document.querySelector('.toast')?.remove(); clearTimeout(tt);
     const t = h('div', { class: 'toast', role: 'status' }, h('span', null, msg), label && h('button', { onclick: () => { t.remove(); act(); } }, label));
-    document.body.append(t); tt = setTimeout(() => t.remove(), 4000);
+    document.body.append(t); tt = setTimeout(() => t.remove(), label ? 8000 : 4000);
   }
-  window.UI = { h, icon, sheet, close, toast, refresh, ask, choose, keypad, fold, opened, isOpen: () => !!cur };
+  window.UI = { h, icon, sheet, close, toast, refresh, ask, choose, keypad, fold, opened, isOpen: () => !!cur, freeze() { if (cur) { cur.live = false; cur.watch = null; } } };
 })();

@@ -6,8 +6,8 @@
     const done = Object.entries(app.trip.todos).map(([id, t]) => ({ id, ...t })).filter(t => t.status === '완료');
     const item = t => h('li', null, h('button', { class: 'ev todo', onclick: () => Detail.todo(app, t.id) },
       h('span', { class: 'grow' }, h('b', null, t.name), h('small', null, t.status === '완료' ? (t.code ? '예약번호 ' + t.code : t.kind) : [t.kind + ' · ', h('span', { class: near(t) ? 'badge need' : '' }, L.dueDate(t))])), icon('right')));
-    const near = t => Date.parse(t.due) - Date.parse(today) <= 7 * 864e5;   // 일주일 안이면 빨간 글씨
-    const months = {}; list.forEach(t => { const late = t.due < today; (months[late ? '지난 일' : +t.due.slice(5, 7) + '월'] ||= []).push(t); });
+    const near = t => !t.wait && Date.parse(t.due) - Date.parse(today) <= 7 * 864e5;   // 일주일 안이면 빨간 글씨
+    const months = {}; list.forEach(t => { const late = t.due < today && !t.after; (months[late ? '지난 일' : +t.due.slice(5, 7) + '월'] ||= []).push(t); });
     const keys = Object.keys(months); if (first && keys[0]) { opened.add('m' + keys[0]); first = false; }
     return [
       h('section', { class: 'hero' }, h('p', { class: 'over' }, '예약과 할 일'),

@@ -58,10 +58,21 @@
     if (!e) return null;
     return { event: e, clock: isClock(e.time), mins: Math.round((instant(day, e.min) - minute) / MIN) };
   }
+  /* 앱에서 추가한 할 일(todoAdd)을 원본에 더하고 일정과 이어요.
+     after가 있으면 그 할 일을 끝낸 다음에 하는 일이라, 날짜도 그 일을 따라가요 */
+  function withTodos(trip, live) {
+    const add = Object.entries((live || {}).todoAdd || {}).filter(([id, t]) => t && t.name && t.day && !trip.todos[id]); if (!add.length) return trip;
+    const todos = { ...trip.todos }, events = { ...trip.events }, now = id => ({ ...trip.todos[id], ...((live.todo || {})[id] || {}) });
+    for (const [id, t] of add) {
+      const b = t.after && trip.todos[t.after] && now(t.after); todos[id] = { status: '할 일', ...t, due: t.due || (b && b.due) || t.day, wait: !!b && b.status !== '완료' };
+      const e = events[t.ev]; if (e && !e.todo) events[t.ev] = { ...e, todo: id, status: '할 일', ...(t.open ? { open: t.open } : {}), ...(t.url ? { openUrl: t.url } : {}) };
+    }
+    return { ...trip, todos, events };
+  }
   function urgent(trip, status) {
     return Object.entries(trip.todos).map(([id, t]) => ({ id, ...t, status: (status && status[id]) || t.status }))
       .filter(t => t.status !== '완료')
-      .sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : +a.id.slice(1) - +b.id.slice(1));
+      .sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : !!a.wait - !!b.wait || +a.id.slice(1) - +b.id.slice(1));
   }
   function dueText(today, due) {
     const n = gap(today, due);
@@ -78,7 +89,7 @@
     return out;
   }
   function merge(trip, live) {
-    live = live || {};
+    live = live || {}; trip = withTodos(trip, live);
     const events = {}, removed = [], over = (base, ov) => Object.fromEntries(Object.entries(base || {}).map(([id, x]) => [id, { ...x, ...((ov || {})[id] || {}) }]));
     const ok = { day: v => !!trip.days[v], time: v => isClock(v), kind: v => KINDS.includes(v), name: v => !!v, way: () => true, note: () => true };
     const all = [];
@@ -236,12 +247,12 @@
   }
   /* 그날의 예상 비용. 다른 날 미리 낸 것은 빼요 */
   const expected = (trip, day) => trip.plans ? sum(trip.plans.filter(p => p.day === day && /식비|교통/.test(p.cat) && !trip.spend.some(s => s.day !== day && planOf(trip, s) === p)).map(p => p.won || 0)) : sum(trip.food.filter(f => f.day === day && f.rank === '1순위').map(f => f.won || 0)) + sum(trip.moves.filter(m => m.day === day).map(m => +m.won || 0));
-  const dueDate = t => md(t.due) + (t.basis === '예매 시작' ? '에 예매가 열려요' : '까지');
+  const dueDate = t => t.after ? t.wait ? t.waitText || '앞의 일을 끝낸 다음에' : '이제 할 수 있어요' : md(t.due) + (t.basis === '예매 시작' ? '에 예매가 열려요' : '까지');
   const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
   const longDate = d => +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일 ' + WD[new Date(d + 'T00:00:00Z').getUTCDay()] + '요일';
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { withTodos, cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

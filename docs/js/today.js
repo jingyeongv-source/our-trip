@@ -13,7 +13,7 @@
       t ? h('section', { class: 'one' },
         h('h2', { class: 'label' }, '지금 할 일 하나'),
         h('button', { class: 'task', onclick: () => Detail.todo(app, t.id) },
-          h('span', { class: 'grow' }, h('b', null, t.name), h('small', null, `${L.dueDate(t)} · ${L.dueText(p.today, t.due)}`)), icon('right')),
+          h('span', { class: 'grow' }, h('b', null, t.name), h('small', null, L.dueDate(t) + (t.after ? '' : ' · ' + L.dueText(p.today, t.due)))), icon('right')),
         h('p', { class: 'rest' }, list.length > 1 ? `이거 말고 ${list.length - 1}개가 더 남았어요` : '이것만 하면 끝이에요'))
         : h('section', { class: 'one' }, h('p', { class: 'rest' }, '할 일을 모두 끝냈어요')),
       t && h('div', { class: 'cta' }, h('button', { class: 'btn', onclick: () => Detail.todo(app, t.id) }, '어떻게 하는지 보기'))];

@@ -13,6 +13,16 @@
   }
   /* 아침에 출발하는 곳: 전날 밤에 묵은 호텔. 여행 첫날은 없어요 */
   const HOME = /호텔|숙소|체크인|체크아웃|짐 싸기/;
+  /* 숙소와 관련된 일정이 어느 숙소 이야기인지. 숙소를 옮기는 날은 도착하기 전까지 전날 숙소, 그 뒤로는 새 숙소예요.
+     역에 맡긴 짐은 숙소가 아니에요 */
+  const INN = /호텔|숙소|체크인|체크아웃|짐 싸기|짐 맡기|짐 찾/, AT = /(호텔|숙소)에서/, LOCKER = /역에서 짐|보관소/;
+  const isInn = e => !e.swap && (e.kind === '호텔' || (e.kind === '이동' ? INN.test(e.name) && !LOCKER.test(e.name) : AT.test(e.name)));
+  function sideOf(l) {   // 일정마다 'am'(전날 숙소) 또는 'pm'(그날 밤 숙소)
+    const last = l.map(e => isInn(e) && /체크아웃/.test(e.name)).lastIndexOf(true);
+    const arrive = l.findIndex((e, i) => i > last && isInn(e) && e.kind !== '호텔' && /맡기|체크인/.test(e.name));
+    const turn = arrive >= 0 ? arrive : last >= 0 ? last + 1 : 1;
+    return l.map((e, i) => e.kind === '호텔' ? 'pm' : i < turn ? 'am' : 'pm');
+  }
   function startOf(trip, day) { const prev = Object.keys(trip.days).sort().filter(d => d < day).pop(); return prev ? nightOf(trip, prev) : null; }
   /* 그날 밤 묵는 호텔 */
   function nightOf(trip, day) {
@@ -92,7 +102,8 @@
       const src = nights.filter(([, x]) => x.mod.name || x.swap || x.mod.pos).sort((a, b) => (b[1].at || 0) - (a[1].at || 0))[0], raw = trip.events[nights[0][0]], open = /미정/.test(raw.name);   // open: 엑셀에서 아직 안 정한 숙소
       const was = spot((live.map || {})[nights[0][0]]), named = src && (src[1].mod.name || src[1].swap), name = named ? src[1].name : open && s.addr ? s.name : null, swap = !!src && src[1].swap && !open, pos = src && src[1].pos;
       const far = !!(pos && !pos.guess && was && Math.hypot((pos.lat - was.lat) * 111, (pos.lng - was.lng) * 111 * Math.cos(was.lat * Math.PI / 180)) > .3);
-      s.night = src ? src[0] : nights[0][0]; if (name) { s.name = name; if (open) delete s.memo; } s.guess = !(pos || was) || !!(pos || was).guess;
+      s.night = src ? src[0] : nights[0][0]; if (name) { s.name = name; if (open) delete s.memo; } s.guess = !(pos || was) || !!(pos || was).guess; s.label = name || (open ? '숙소 미정' : s.name);
+      if (swap && !((live.stay || {})[sid] || {}).addr) { delete s.addr; delete s.tel; delete s.memo; }   // 다른 숙소로 바꿨으면 예전 주소는 보여주지 않아요
       for (const n of nights) {
         const x = n[1], base = trip.events[n[0]]; x.far = far;
         if (name) x.name = name;
@@ -125,8 +136,14 @@
     for (const x of Object.values(events)) if (x.kind === '호텔' && !x.pos && !x.swap && !x.added) { const y = Object.values(events).find(y => y.kind === '호텔' && y.pos && !y.swap && y.name === x.name); if (y) x.pos = { ...y.pos }; }
     // 위치가 따로 없는 호텔 일정(짐 싸기, 휴식, 체크인)은 그날 호텔에서 해요
     for (const d of Object.keys(trip.days)) {
-      const T = { days: trip.days, stays: trip.stays, events }, am = startOf(T, d), l = eventsOf(T, d), pm = nightOf(T, d);
-      l.forEach((e, i) => { if (!e.pos && !e.swap && e.kind !== '호텔' && HOME.test(e.name)) { const p = !i || /체크아웃/.test(e.name) ? am || pm : pm || am; if (p) events[e.id].home = p; } });
+      const T = { days: trip.days, stays: trip.stays, events }, am = startOf(T, d), l = eventsOf(T, d), pm = nightOf(T, d), side = sideOf(l), ds = Object.keys(trip.days).sort(), before1 = ds[ds.indexOf(d) - 1];
+      const sid = { am: before1 && trip.days[before1].stay, pm: trip.days[d].stay }; if (!sid.am) sid.am = sid.pm; if (!sid.pm) sid.pm = sid.am;
+      l.forEach((e, i) => {
+        const x = events[e.id], id = sid[side[i]], s = stays[id]; if (!s || e.added && e.kind === '호텔') return;
+        if (isInn(e)) x.inn = id; else if (!i && e.kind === '이동' && !e.swap && before1) { x.inn = sid.am; x.leave = true; }
+        for (const k of [sid.am, sid.pm]) { const o = k && (trip.stays[k] || {}).name; if (o && x.way && !x.mod.way && !x.added && stays[k].label && stays[k].label !== o) x.way = x.way.split(o).join(stays[k].label); }
+      });
+      l.forEach((e, i) => { if (!e.pos && !e.swap && e.kind !== '호텔' && HOME.test(e.name)) { const p = side[i] === 'am' ? am || pm : pm || am; if (p) events[e.id].home = p; } });
       // 숙소가 처음 위치에서 멀어졌으면, 숙소에 들렀다 나오는 이동시간도 다시 봐야 해요
       l.forEach((e, i) => { const h = events[e.id].home; if (h && h.moved) for (const y of [l[i], l[i + 1]]) { const x = y && events[y.id]; if (x && !x.added && !x.mod.way && (x.way || x !== events[e.id])) far(x, h); } });
     }
@@ -172,6 +189,8 @@
   const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
   const longDate = d => +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일 ' + WD[new Date(d + 'T00:00:00Z').getUTCDay()] + '요일';
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
-  root.Logic = { eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
+  const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
+  root.Logic = { innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

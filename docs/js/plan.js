@@ -80,7 +80,7 @@
       h('li', { class: 'stop' + (app.done[e.id] ? ' done' : '') + (past ? ' past' : ''), 'data-id': e.id, 'data-k': e.kind },
         h('div', { class: 'when' }, !no && e.home ? h('span', { class: 'bed', 'data-k': '호텔', role: 'img', 'aria-label': '호텔에서' }, icon('호텔', 18)) : h('span', { class: no ? 'no' : 'dot', role: 'img', 'aria-label': no ? no + '번' : '지도에 없는 일정' }, no || ''), h('span', { class: 'time' }, e.time)),
         h('button', { class: 'card', onclick: () => Detail.event(app, e.id) }, photo,
-          h('span', { class: 'grow' }, next && h('em', null, '다음 일정'), h('b', null, e.name), h('small', null, h('span', null, e.kind), b && h('span', { class: 'badge ' + (b[1] || '') }, b[0])), by && h('small', { class: 'who' }, by))))];
+          h('span', { class: 'grow' }, next && h('em', null, '다음 일정'), h('b', null, e.name), L.innName(app.trip, e) && h('small', { class: 'inn' }, L.innName(app.trip, e)), h('small', null, h('span', null, e.kind), b && h('span', { class: 'badge ' + (b[1] || '') }, b[0])), by && h('small', { class: 'who' }, by))))];
   }
 
   /* 하루의 첫 줄: 전날 묵은 호텔 */

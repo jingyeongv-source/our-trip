@@ -16,7 +16,7 @@
       h('summary', null, h('span', { class: 'grow' }, h('b', null, `${md(d)} ${WD[new Date(d + 'T00:00:00Z').getUTCDay()]}`, today && h('em', null, ' 오늘')), h('small', null, see.slice(0, 2).join(' · ') + (see.length > 2 ? ` 외 ${see.length - 2}곳` : ''))),
         n > 0 && h('span', { class: 'need', 'aria-label': `챙길 예약 ${n}개` }, `★ ${n}`), icon('down')),
       h('ol', null, fly && h('li', { class: 'aline', 'data-k': '이동' }, h('time', null, fly[1]), h('span', { class: 'grow' }, fly[2])),
-        evs.map(e => h('li', null, h('button', { class: 'aline' + (app.done[e.id] ? ' done' : ''), 'data-k': e.kind, 'aria-label': `${e.time} ${e.kind} ${e.name}${needs(app, e) ? ' 챙길 예약' : ''}`, onclick: () => Detail.event(app, e.id) }, h('time', null, e.time), h('span', { class: 'grow' }, e.name, needs(app, e) && [' ', star()]))))),
+        evs.map(e => h('li', null, h('button', { class: 'aline' + (app.done[e.id] ? ' done' : ''), 'data-k': e.kind, 'aria-label': `${e.time} ${e.kind} ${e.name}${needs(app, e) ? ' 챙길 예약' : ''}`, onclick: () => Detail.event(app, e.id) }, h('time', null, e.time), h('span', { class: 'grow' }, e.name, needs(app, e) && [' ', star()], L.innName(t, e) && h('small', { class: 'inn' }, L.innName(t, e))))))),
       h('div', { class: 'afoot' }, info('캐리어', bag), info('예상 식비', c.food > 0 && won(c.food)), info('예상 교통비', c.ride > 0 && won(c.ride)),
         h('button', { class: 'textlink', onclick: () => { app.go('plan'); Plan.go(d); } }, '지도로 보기')));
   }

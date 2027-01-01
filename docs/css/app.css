@@ -208,3 +208,8 @@ body.onmap { overflow: hidden; } body.onmap main { height: 100vh; height: 100dvh
 /* 이동시간 확인하기 */
 .again button { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; margin-left: 8px; padding: 4px 8px 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--accent); font-weight: 600; } .seg.four button { padding-left: 4px; padding-right: 4px; }
 .must .bring { margin-top: 16px; }
+
+/* 일정에 딸린 숙소 이름 */
+.card small.inn, .aline small.inn { display: block; color: var(--ink); font-weight: 500; } .aline small.inn { color: var(--dim); font-size: 16px; }
+.pin strong { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); padding: 4px 10px; border-radius: 10px; background: var(--ink); color: var(--card); font-size: 16px; font-weight: 600; line-height: 1.4; white-space: nowrap; } .pin:has(strong) { z-index: 9; }
+.innrow dd { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .innrow dd > * { margin: 0; } .innrow dd > button { flex: none; } .innrow dd .addr { min-width: 0; }

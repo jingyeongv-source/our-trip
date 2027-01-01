@@ -35,7 +35,7 @@
       out.push({ t: '꼭 지킬 시간도 확인해 주세요', d: `${L.md(d)} · ${t.days[d].must}`, b: ['꼭 지킬 시간 고치기', () => must(app, d)] });
     if (y && (!x || x.day !== y.day || x.time !== y.time)) for (const [name, e] of L.clash(t, id)) out.push({ t: `${name} 일정과 시간이 겹칠 수 있어요`, d: `${e.time} ${e.name}` });
     if (x && y && x.time !== y.time && x.name === y.name && /\d\d:\d\d/.test(y.name)) out.push({ t: '이름에 예전 시간이 남아 있어요', d: y.name });
-    if (x && y && y.kind === '호텔' && y.swap && !same(x.pos, y.pos)) out.push({ t: '숙소 주소도 확인해 주세요', d: '더보기 → 숙소 주소에서 고칠 수 있어요' });
+    if (x && y && y.kind === '호텔' && y.swap && !same(x.pos, y.pos)) out.push({ t: '숙소 주소도 확인해 주세요', d: '더보기 → 숙소 정보에서 고칠 수 있어요' });
     return out;
   }
   function commit(app, id, ch, msg, first) {

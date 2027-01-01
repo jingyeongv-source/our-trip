@@ -27,7 +27,7 @@
     return h('section', { class: 'hero' },
       h('p', { class: 'over' }, date),
       h('h1', null, h('em', null, night ? '오늘 밤' : n.clock ? L.leftText(n.mins) : '다음은'), ' ', night ? '숙소' : w),
-      h('p', { class: 'place' }, e.name),
+      h('p', { class: 'place' }, e.name), L.innName(app.trip, e) && h('p', { class: 'sub' }, L.innName(app.trip, e)),
       h('p', { class: 'sub' }, night ? first : [e.time, first].filter(Boolean).join(' · ')));
   }
 

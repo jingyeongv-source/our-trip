@@ -2,7 +2,7 @@
    키는 이 파일에 없어요. 로그인한 뒤 Firebase(live/mapsKey)에서만 가져와요. */
 (function () {
   const { h, icon, sheet, close, toast, ask } = UI, L = Logic, R = Math.PI / 180;
-  let state = 'idle', map, layer, lines = [], me = null, whole = false, fitted = '', panned = null, last = '', shown = [], app, day, full = false, focus = null, W = 34, H = 34, host = null;
+  let state = 'idle', map, layer, lines = [], me = null, whole = false, fitted = '', panned = null, last = '', shown = [], app, day, full = false, focus = null, named = null, W = 34, H = 34, host = null;
   const canvas = h('div', { class: 'canvas' }), tools = h('div', { class: 'maptools' }), note = h('div', { class: 'mapnote', role: 'status', hidden: true });
   const box = h('div', { class: 'mapbox' }, canvas, note, tools);
 
@@ -182,6 +182,8 @@
       state = 'ready'; fitted = ''; paint(); P && P.c.clientWidth && grab(P);
     } catch { fail('failed'); }
   }
+  /* 숙소 핀이면 숙소 이름 */
+  const innOf = p => p.bed ? p.bed.name : p.e.kind === '호텔' ? p.e.name : '';
   function drawPins(l) {
     const pr = l.getProjection(); if (!pr || !l.el) return;
     const ll = p => new google.maps.LatLng(p.lat, p.lng), px = p => pr.fromLatLngToDivPixel(ll(p));
@@ -194,7 +196,7 @@
     l.el.replaceChildren(...shown.flatMap((p, i) => {
       const a = ps[i], b = o[i], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy), at = (x, y) => `left:${x}px;top:${y}px`;
       const btn = h('button', { class: 'pin' + (p.bed ? ' from' : '') + (p.guess ? ' guess' : '') + (p.ids.includes(focus) ? ' on' : ''), 'data-id': p.e.id, 'data-ids': p.ids.join(' '), 'data-k': p.bed ? '호텔' : p.e.kind, 'aria-label': (p.bed ? `호텔 ${p.bed.name}` : `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}`) + (p.guess ? ' 임시 위치' : ''), style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
-        onclick: () => p.bed && full ? Plan.hotel(app, p.bed) : full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id) }, h('span', null, p.bed ? icon('호텔', 18) : p.no), p.guess && h('i', null, '임시 위치'));
+        onclick: () => { const n = innOf(p); named = n && named !== p.e.id ? p.e.id : null; layer.draw(); p.bed && full ? Plan.hotel(app, p.bed) : full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id); } }, h('span', null, p.bed ? icon('호텔', 18) : p.no), p.guess && h('i', null, '임시 위치'), named === p.e.id && h('strong', null, innOf(p)));
       google.maps.OverlayView.preventMapHitsFrom(btn);
       return [d > 6 && h('i', { class: 'lead', style: `${at(b.x, b.y)};width:${d}px;transform:rotate(${Math.atan2(dy, dx)}rad)` }), d > 6 && h('i', { class: 'spot', style: at(a.x, a.y) }), btn];
     }).filter(Boolean), ...(me ? [(q => h('i', { class: 'me', 'aria-label': '내 위치', style: `left:${q.x}px;top:${q.y}px` }))(px(me))] : []));
@@ -276,7 +278,7 @@
     numbers(a, d) { const l = a.store.live.map ? points(a, d).on.map(p => p.e) : L.eventsOf(a.trip, d); return Object.fromEntries(l.map((e, i) => [e.id, i + 1])); },
     /* url: 길찾기, route: 바로 앞 일정에서 출발하는 길찾기 */
     info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev] || L.startOf(a.trip, e.day)) }; },
-    sync(a, d) { app = a; if (d !== day) { day = d; whole = false; } paint(); },
+    sync(a, d) { app = a; if (d !== day) { day = d; whole = false; named = null; } paint(); },
     focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.ids.split(' ').includes(id))); },
     follow, expand,
     leave() { if (full) history.back(); me = null; },

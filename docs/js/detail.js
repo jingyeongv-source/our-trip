@@ -9,6 +9,20 @@
   const text = (t, f, cls) => h('button', { class: cls || 'textlink', onclick: f }, t);
   const book = (app, e) => { if (e.swap) return null; const s = e.todo ? app.trip.todos[e.todo].status : e.status; return s ? { s, text: BOOK[s] || s } : null; };
 
+  /* 숙소 정보 줄: 주소, 전화, 체크인과 체크아웃 시간. 일정과 숙소 창이 같이 써요 */
+  const none = '아직 안 적었어요', INFO = [['addr', '주소'], ['tel', '전화'], ['in', '체크인 시간'], ['out', '체크아웃 시간']];
+  function inn(app, id, back, big) {
+    const s = app.trip.stays[id];
+    const fix = (k, name) => ask({ title: `${name}${k === 'addr' ? '를' : k === 'tel' ? '번호를' : '을'} 적어주세요`, hint: s.label || s.name, type: k === 'tel' ? 'tel' : k === 'addr' ? 'text' : 'time', current: () => app.trip.stays[id][k], save: v => { if (v !== (app.trip.stays[id][k] || '')) app.set(`stay/${id}/${k}`, v || null); back(); } });
+    return INFO.map(([k, name]) => h('div', { class: 'info innrow' }, h('dt', null, name), h('dd', null, k === 'tel' && /\d/.test(s.tel || '') ? link('tel:' + s.tel.replace(/[^\d+]/g, ''), s.tel, 'textlink') : h('p', { class: !s[k] ? 'dim' : big && k === 'addr' ? 'addr' : '' }, s[k] || none), text(s[k] ? '고치기' : '적기', () => fix(k, name)))));
+  }
+  /* 숙소까지 길찾기: 주소, 지도 위치, 이름 순서로 써요 */
+  function innUrl(app, id) {
+    const t = app.trip, s = t.stays[id], e = s.night && t.events[s.night], p = e && e.pos && !e.pos.guess && e.pos, open = s.label === '숙소 미정';
+    const to = s.addr || (p ? `${p.lat},${p.lng}` : open ? '' : `${s.label || s.name}, ${t.days[e ? e.day : Object.keys(t.days).find(d => t.days[d].stay === id)].city}`);
+    return to && 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(to);
+  }
+
   function event(app, id) {
     sheet('일정', () => {
       const t = app.trip, e = t.events[id]; if (!e) return null;
@@ -22,6 +36,7 @@
         h('p', { class: 'kind' }, icon(e.kind), (at.no ? at.no + '번 · ' : '') + e.time + ' · ' + (e.kind === '밥집' ? L.mealName(t, e) : e.kind)), h('h2', null, e.name),
         h('button', { class: 'packrow', role: 'checkbox', 'aria-checked': String(done), onclick: () => app.set('done/' + id, done ? null : true) }, h('span', { class: 'check' + (done ? ' on' : '') }, h('i', null, icon('check', 18))), h('b', null, '다녀왔어요')),
         h('dl', null,
+          e.inn && [row(e.leave ? '출발하는 숙소' : '숙소', h('p', { class: 'strong' }, t.stays[e.inn].label || t.stays[e.inn].name), innUrl(app, e.inn) && link(innUrl(app, e.inn), '숙소까지 길찾기', 'textlink')), inn(app, e.inn, () => event(app, id))],
           at.guess && row('임시 위치', h('p', null, '정확한 위치가 아니라 근처에 표시했어요')),
           e.rebook && row('예약', h('p', { class: 'strong' }, '예약도 바꿔야 해요'), todo && h('p', null, '처음 예약: ' + todo.name), text('예약도 바꿨어요', () => Edit.booked(app, id))),
           e.way ? row('가는 법', para(e.way), text('이동시간 고치기', () => Edit.travel(app, id))) : (e.prev || L.startOf(t, e.day)) && row('가는 법', h('p', null, e.stale ? '이동시간을 다시 확인해 주세요' : '아직 적지 않았어요'), text(e.stale ? '확인하기' : '이동시간 적기', () => Edit.travel(app, id))),
@@ -64,5 +79,5 @@
         : h('button', { class: 'btn', onclick: finish }, t.status === '확인 필요' ? '확인했어요' : '완료했어요')];
     }, { live: true });
   }
-  window.Detail = { event, todo, code, book, link, row, text, lines };
+  window.Detail = { inn, innUrl, event, todo, code, book, link, row, text, lines };
 })();

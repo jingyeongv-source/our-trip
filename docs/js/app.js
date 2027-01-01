@@ -34,7 +34,7 @@
     app.me = (Object.entries(S.trip.members || {}).find(([, m]) => S.user && m.email === S.user.email) || [])[0];
     nav.childNodes.forEach(b => { const on = b.dataset.t === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     const off = offline && h('p', { class: 'offline', role: 'status' }, S.pending ? `인터넷이 없어요. 적은 내용 ${S.pending}개는 연결되면 저장돼요` : '인터넷이 없어요. 저장된 내용을 보여드려요');
-    document.body.classList.toggle('blue', tab === 'plan');
+    document.body.classList.toggle('onmap', tab === 'plan');
     const out = [off, ...VIEW[tab]()].filter(Boolean);
     // 지도가 깜빡이지 않게, 같은 화면이면 그대로 둬요
     const root = out[out.length - 1];

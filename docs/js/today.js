@@ -28,26 +28,28 @@
       h('p', { class: 'over' }, date),
       h('h1', null, h('em', null, night ? '오늘 밤' : n.clock ? L.leftText(n.mins) : '다음은'), ' ', night ? '숙소' : w),
       h('p', { class: 'place' }, e.name),
-      h('p', { class: 'sub' }, night ? first : [e.time, first].filter(Boolean).join(' · ')),
-      MapView.info(app, e).url ? mapLink(MapView.info(app, e).url, '길찾기') : h('button', { class: 'btn', onclick: () => Detail.event(app, e.id) }, '자세히 보기'));
+      h('p', { class: 'sub' }, night ? first : [e.time, first].filter(Boolean).join(' · ')));
+  }
+
+  /* 큰 버튼은 다른 탭처럼 맨 아래 한 자리에 */
+  function cta(app, e) {
+    const url = MapView.info(app, e).url;
+    return h('div', { class: 'cta' }, url ? mapLink(url, '길찾기') : h('button', { class: 'btn', onclick: () => Detail.event(app, e.id) }, '자세히 보기'));
   }
 
   function during(app, day, now) {
-    const t = app.trip, n = L.nextEvent(t, day, now, app.done), minute = Math.floor(now / 60000) * 60000;
+    const t = app.trip, n = L.nextEvent(t, day, now, app.done), minute = Math.floor(now / 60000) * 60000, no = MapView.numbers(app, day);
     return [
       hero(app, day, n),
       h('section', null, h('h2', { class: 'label' }, '오늘 일정'),
-        h('ol', { class: 'group' }, L.eventsOf(t, day).map(e => {
-          const next = n && n.event.id === e.id, past = !next && L.instant(day, e.min) < minute, b = !past && Detail.book(app, e);
-          return h('li', null, h('button', { class: 'ev' + (next ? ' next' : past ? ' past' : ''), 'aria-current': next && 'step', onclick: () => Detail.event(app, e.id) },
-            h('time', null, e.time),
-            h('span', { class: 'grow' }, h('b', null, e.name),
-              h('small', null, icon(e.kind, 18), h('span', null, e.kind + (b && b.s !== '완료' && e.kind !== '호텔' ? ' · ' + b.text : '')))),
-            icon('right')));
-        }))),
+        h('ol', { class: 'line2' }, L.eventsOf(t, day).map(e => {
+          const next = !!n && n.event.id === e.id;
+          return Plan.row(app, e, no[e.id], next, !next && L.instant(day, e.min) < minute);
+        }).flat().filter(Boolean))),
       h('section', null, h('h2', { class: 'label' }, '알아두면 좋아요'),
         h('div', { class: 'group' }, FOLD.map(([k, name]) => t.days[day][k] && fold(k, name, t.days[day][k].split(/, (?=\d\d:\d\d)/)
-          .map(x => h('p', null, x)).concat(k === 'must' ? Detail.text('고치기', () => Edit.must(app, day)) : [])))))];
+          .map(x => h('p', null, x)).concat(k === 'must' ? Detail.text('고치기', () => Edit.must(app, day)) : []))))),
+      n && cta(app, n.event)].filter(Boolean);
   }
 
   window.Today = function (app, now) {

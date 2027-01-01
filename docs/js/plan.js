@@ -5,7 +5,7 @@
   let day = null, slide = 0, active = null, forced = null, lastApp;
 
   const title = h('div', { class: 'ptitle' }), days = h('div', { class: 'pills', role: 'group', 'aria-label': '날짜' }), body = h('div', { class: 'pbody' });
-  const grab = h('button', { class: 'grab', onclick: () => turn(!low) }), list = h('div', { class: 'pscroll' }, title, days, body);
+  const grab = h('button', { class: 'pull', onclick: () => turn(!low) }), list = h('div', { class: 'pscroll' }, title, days, body);
   const panel = h('div', { class: 'panel' }, grab, list);
   const fab = h('button', { class: 'fab', onclick: () => Edit.open(lastApp, null, day) }, icon('plus', 26), h('span', null, '일정 추가하기'));
   const root = h('div', { class: 'plan' }, MapView.box, panel, fab);
@@ -73,11 +73,11 @@
     }, { live: true });
   }
 
-  function card(app, e, no, first, next) {
+  function card(app, e, no, first, next, past) {
     const b = badge(app, e), mv = !first && moveText(e), photo = Art.photo(app, e);
     const route = !first && e.stale && MapView.info(app, e).route, by = (e.added || Object.keys(e.mod).length > 0) && Edit.who(app, e);
     return [!first && e.stale ? h('li', { class: 'mv again' }, h('span', null, '이동시간 다시 확인'), route && Detail.link(route, '길찾기', 'textlink')) : mv && h('li', { class: 'mv' }, h('span', null, mv)),
-      h('li', { class: 'stop' + (app.done[e.id] ? ' done' : ''), 'data-id': e.id, 'data-k': e.kind },
+      h('li', { class: 'stop' + (app.done[e.id] ? ' done' : '') + (past ? ' past' : ''), 'data-id': e.id, 'data-k': e.kind },
         h('div', { class: 'when' }, h('span', { class: no ? 'no' : 'dot', role: 'img', 'aria-label': no ? no + '번' : '지도에 없는 일정' }, no || ''), h('span', { class: 'time' }, e.time)),
         h('button', { class: 'card', onclick: () => Detail.event(app, e.id) }, photo,
           h('span', { class: 'grow' }, next && h('em', null, '다음 일정'), h('b', null, e.name), h('small', null, h('span', null, e.kind), b && h('span', { class: 'badge ' + (b[1] || '') }, b[0])), by && h('small', { class: 'who' }, by))))];
@@ -119,6 +119,8 @@
     enter(app, now) { const p = L.phase(app.trip, now), ds = Object.keys(app.trip.days).sort(); if (!day || !app.trip.days[day]) day = p.day || (p.mode === 'after' ? ds[ds.length - 1] : ds[0]); },
     leave() { MapView.leave(); },
     badge, reveal, go, turn,
+    /* 오늘 화면도 같은 카드를 써요 */
+    row(app, e, no, next, past) { lastApp = app; return card(app, e, no, true, next, past); },
     /* 지도 쪽에서 뒤로 가기 등으로 상태가 바뀌면 목록판도 맞춰요 */
     lowered(x) { if (x !== low) { low = x; place(true); } },
     top() { list.scrollTo({ top: 0, behavior: 'smooth' }); },

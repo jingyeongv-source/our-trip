@@ -28,13 +28,17 @@
   }
   function draw() {
     const ready = S.state === 'ready' && S.trip;
-    nav.hidden = !ready; if (!ready) { MapView.box.hidden = true; document.body.classList.remove('mapmode'); }
+    nav.hidden = !ready; 
     if (!ready) { if (UI.isOpen()) UI.close(); return main.replaceChildren(gate()); }
     app.raw = S.trip; app.trip = L.merge(S.trip, S.live); app.done = S.live.done || {}; app.packed = S.live.pack || {};
     app.me = (Object.entries(S.trip.members || {}).find(([, m]) => S.user && m.email === S.user.email) || [])[0];
     nav.childNodes.forEach(b => { const on = b.dataset.t === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     const off = offline && h('p', { class: 'offline', role: 'status' }, S.pending ? `인터넷이 없어요. 적은 내용 ${S.pending}개는 연결되면 저장돼요` : '인터넷이 없어요. 저장된 내용을 보여드려요');
-    main.replaceChildren(...[off, ...VIEW[tab]()].filter(Boolean)); tab === 'plan' ? Plan.after(app, main) : Plan.leave(app);
+    document.body.classList.toggle('blue', tab === 'plan');
+    const out = [off, ...VIEW[tab]()].filter(Boolean);
+    // 지도가 깜빡이지 않게, 같은 화면이면 그대로 둬요
+    if (out.length !== main.children.length || out.some((x, i) => x !== main.children[i])) main.replaceChildren(...out);
+    if (tab !== 'plan') Plan.leave();
   }
   // 잠깐 끊긴 건 알리지 않아요
   let offline = false, ot;
@@ -43,7 +47,7 @@
     else if (!offline && !ot) ot = setTimeout(() => { ot = 0; offline = true; draw(); }, navigator.onLine ? 4000 : 300);
   }
   S.onReject = () => toast('저장할 권한이 없어요'); S.onFull = () => toast('휴대폰 저장 공간이 부족해요');
-  document.body.append(main, MapView.box, nav);
+  document.body.append(main, nav);
   S.subscribe(() => { net(); draw(); UI.refresh(); });
   addEventListener('offline', () => { window.BACKEND && BACKEND.sleep(); draw(); }); addEventListener('online', () => { window.BACKEND && BACKEND.wake(); draw(); });
   if (window.BACKEND) S.start(window.BACKEND); else { S.state = 'setup'; draw(); }
@@ -51,5 +55,11 @@
   let last = Math.floor(now() / 60000);
   const tick = () => { const m = Math.floor(now() / 60000); if (m !== last) { last = m; draw(); } };
   setInterval(tick, 5000); document.addEventListener('visibilitychange', () => document.hidden || tick());
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const sw = navigator.serviceWorker, had = !!sw.controller; let fresh = false;
+    // 새 버전을 받으면 바로 새 화면으로 바꿔요. 창을 열고 적는 중이면 닫을 때까지 기다려요
+    const swap = () => { if (fresh && !UI.isOpen()) { fresh = false; location.reload(); } };
+    sw.addEventListener('controllerchange', () => { fresh = had; swap(); }); setInterval(swap, 1000);
+    sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => document.hidden || r.update().catch(() => {})), () => {});
+  }
 })();

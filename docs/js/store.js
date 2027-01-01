@@ -6,7 +6,7 @@
   const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
   const S = { state: 'loading', trip: null, live: {}, user: null, online: false, pending: 0, error: '' };
-  let backend, out = {}, remote = {}, last = 0, sending = new Set(), subs = [], timer, warned = false;
+  let backend, out = {}, remote = {}, last = 0, sending = new Set(), subs = [], timer, warned = false; const waits = {};
 
   const emit = () => { S.live = overlay(); S.pending = Object.keys(out).length; subs.forEach(f => f()); };
   function setPath(o, path, v) {
@@ -28,9 +28,9 @@
     for (const [path, e] of Object.entries(out).sort((a, b) => a[1].n - b[1].n)) {
       if (sending.has(e.n)) continue;
       sending.add(e.n);
-      const done = () => { sending.delete(e.n); if (out[path] && out[path].n === e.n) { delete out[path]; const d = get(OUT + path); if (d && d.n === e.n) localStorage.removeItem(OUT + path); } emit(); };
+      const done = how => { if (waits[e.n]) { waits[e.n](how === 'denied' ? how : 'ok'); delete waits[e.n]; } sending.delete(e.n); if (out[path] && out[path].n === e.n) { delete out[path]; const d = get(OUT + path); if (d && d.n === e.n) localStorage.removeItem(OUT + path); } emit(); };
       backend.write(path, e.v).then(done, err => {
-        if (/permission/i.test((err && (err.code || err.message)) || '')) { done(); S.onReject && S.onReject(); }
+        if (/permission/i.test((err && (err.code || err.message)) || '')) { done('denied'); S.onReject && S.onReject(); }
         else { sending.delete(e.n); clearTimeout(timer); timer = setTimeout(flush, 5000); }
       });
     }
@@ -41,7 +41,8 @@
     const e = { v, n: last = Math.max(Date.now(), last + 1) };
     out[path] = e;
     if (!put(OUT + path, e) && !warned) { warned = true; S.onFull && S.onFull(); }
-    emit(); flush();
+    const saved = new Promise(r => { waits[e.n] = r; });   // 서버에 저장되면 'ok', 막히면 'denied'
+    emit(); flush(); return saved;
   };
   S.id = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   S.subscribe = f => subs.push(f);

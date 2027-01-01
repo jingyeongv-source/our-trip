@@ -1,6 +1,6 @@
 /* 일정 상세와 할 일 상세. 오늘, 일정, 예약 화면이 같이 써요 */
 (function () {
-  const { h, icon, sheet, close, toast, ask, choose } = UI, L = Logic;
+  const { h, icon, sheet, close, toast, ask } = UI, L = Logic;
   const BOOK = { '할 일': '예약해야 해요', '확인 필요': '예약을 확인해야 해요', '하면 좋음': '예약하면 좋아요', '완료': '예약했어요' };
   const lines = s => String(s || '').split('\n');
   const para = s => lines(s).map(x => h('p', null, x));
@@ -16,10 +16,13 @@
       const food = e.kind === '밥집' && t.food.find(f => f.day === e.day && f.name === e.name);
       const alt = e.alt && (t.food.find(f => f.name === e.alt && f.day === e.day) || t.food.find(f => f.name === e.alt));
       const mv = e.map && t.moves.find(m => m.day === e.day && m.map === e.map);
+      const at = MapView.info(app, { ...e, id }), done = !!app.done[id], photo = (app.store.live.photo || {})[id];
       const ways = mv && [['걷기', mv.walk], ['대중교통', mv.transit], ['택시', mv.taxi]].filter(x => x[1] && x[1] !== '-').map(x => x.join(' ')).join(' · ');
       return [[
-        h('p', { class: 'kind' }, icon(e.kind), e.time + ' · ' + (e.kind === '밥집' ? L.mealName(t, e) : e.kind)), h('h2', null, e.name),
+        h('p', { class: 'kind' }, icon(e.kind), (at.no ? at.no + '번 · ' : '') + e.time + ' · ' + (e.kind === '밥집' ? L.mealName(t, e) : e.kind)), h('h2', null, e.name),
+        h('button', { class: 'packrow', role: 'checkbox', 'aria-checked': String(done), onclick: () => app.set('done/' + id, done ? null : true) }, h('span', { class: 'check' + (done ? ' on' : '') }, h('i', null, icon('check', 18))), h('b', null, '다녀왔어요')),
         h('dl', null,
+          at.guess && row('임시 위치', h('p', null, '정확한 위치가 아니라 근처에 표시했어요')),
           e.was && row('바꾼 시간', h('p', null, `원래 ${e.was}였어요`)),
           e.way && row('가는 법', para(e.way)),
           mv && (ways || mv.ticket) && row('다르게 가려면', ways && h('p', null, ways), mv.ticket && h('p', null, '표: ' + mv.ticket)),
@@ -31,8 +34,9 @@
           e.bag && row('캐리어', h('p', null, e.bag.replace('🧳 ', '')))),
         h('div', { class: 'two' }, text('시간 고치기', () => time(app, id), 'soft'), text('일정에서 빼기', () => {
           app.set(`ev/${id}/hidden`, true); close(); toast('일정에서 뺐어요', '되돌리기', () => app.set(`ev/${id}/hidden`, null));
-        }, 'soft'))],
-      e.map ? link(e.map, '지도 열기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];
+        }, 'soft')),
+        h('div', { class: 'two' }, text(photo ? '사진 바꾸기' : '내 사진 넣기', () => Art.pick(app, id), 'soft'), photo && text('사진 지우기', () => app.set('photo/' + id, null), 'soft'))],
+      at.url ? link(at.url, '길찾기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];
     }, { live: true });
   }
   function time(app, id) {

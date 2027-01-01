@@ -47,7 +47,7 @@
       h('section', null, h('h2', { class: 'label' }, '오늘 일정'),
         h('ol', { class: 'line2' }, st && Plan.from(app, st), L.eventsOf(t, day).map(e => {
           const next = !!n && n.event.id === e.id;
-          return Plan.row(app, e, no[e.id], next, !next && L.instant(day, e.min) < minute);
+          return Plan.row(app, e, no[e.id], next, !next && L.at(day, e) < minute);
         }).flat().filter(Boolean))),
       h('section', null, h('h2', { class: 'label' }, '알아두면 좋아요'),
         h('div', { class: 'group' }, FOLD.map(([k, name]) => t.days[day][k] && fold(k, name, t.days[day][k].split(/, (?=\d\d:\d\d)/)

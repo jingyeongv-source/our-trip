@@ -12,7 +12,7 @@
   const costs = (t, d, paid) => ['교통', '입장권', '식비'].map(c => { const l = t.plans.filter(p => p.day === d && p.cat === c); return [c, L.sum(l.map(p => paid[p.key] != null ? paid[p.key] : p.won || 0)), l.length > 0 && l.every(p => paid[p.key] != null)]; }).filter(x => x[1] > 0);
   function day(app, d, i, today) {
     const t = app.trip, D = t.days[d], evs = L.eventsOf(t, d), see = evs.filter(e => e.kind === '관광').map(e => e.name), n = evs.filter(e => needs(app, e)).length, c = costs(t, d, L.budget(t).paidOf), bag = bags(evs);
-    const fly = !i && (D.must0 || D.must || '').match(/(\d\d:\d\d) (인천 출발)/), info = (k, v) => v && h('p', { class: 'pair' }, h('span', null, k), h('span', { class: 'end' }, v));
+    const fly = !i && !evs.some(e => e.fly && e.off) && (D.must0 || D.must || '').match(/(\d\d:\d\d) (인천 출발)/), info = (k, v) => v && h('p', { class: 'pair' }, h('span', null, k), h('span', { class: 'end' }, v));
     return h('details', { class: 'aday', 'data-d': d, open: opened.has(KEY(d)), ontoggle: e => { e.target.open ? opened.add(KEY(d)) : opened.delete(KEY(d)); label(app); } },
       h('summary', null, h('span', { class: 'grow' }, h('b', null, `${md(d)} ${WD[new Date(d + 'T00:00:00Z').getUTCDay()]}`, today && h('em', null, ' 오늘')), h('small', null, see.slice(0, 2).join(' · ') + (see.length > 2 ? ` 외 ${see.length - 2}곳` : ''))),
         n > 0 && h('span', { class: 'need', 'aria-label': `챙길 예약 ${n}개` }, `★ ${n}`), icon('down')),
@@ -29,7 +29,8 @@
     if (first) { first = false; if (ph.day) opened.add(KEY(ph.day)); }   // 여행 중에는 오늘을 펼쳐둬요
     for (const d of ds) { const c = t.days[d].city, g = groups[groups.length - 1]; g && g.c === c ? g.l.push(d) : groups.push({ c, l: [d] }); }
     label(app);
-    const seg = h('div', { class: 'seg views', role: 'group', 'aria-label': '보는 방법' }, [[false, '날짜별'], [true, '모아보기'], ['files', '예약 파일']].map(([v, name]) => h('button', { 'aria-pressed': String(gather === v), onclick: () => { gather = v; app.draw(); } }, name)));
+    const seg = h('div', { class: 'seg four views', role: 'group', 'aria-label': '보는 방법' }, [[false, '날짜별'], [true, '모아보기'], ['files', '예약 파일'], ['fly', '항공편']].map(([v, name]) => h('button', { 'aria-pressed': String(gather === v), onclick: () => { gather = v; app.draw(); } }, name)));
+    if (gather === 'fly') return [h('section', { class: 'hero allhead' }, h('div', { class: 'grow' }, h('h1', null, '항공편 모아보기'), h('p', { class: 'sub' }, '누르면 자세히 보고 고칠 수 있어요. 모두 현지 시간이에요'))), seg, ...Fly.all(app)];
     if (gather === 'files') return [h('section', { class: 'hero allhead' }, h('div', { class: 'grow' }, h('h1', null, '예약 파일 모아보기'), h('p', { class: 'sub' }, '누르면 구글 드라이브가 새 창에서 열려요'))), seg, ...Files.all(app, ph.day)];
     if (gather) return [h('section', { class: 'hero allhead' }, h('div', { class: 'grow' }, h('h1', null, '모아보기'), h('p', { class: 'sub' }, '관광지마다 할 것을 도시와 종류로 골라요'))), seg, ...Spots.all(app)];
     return [h('section', { class: 'hero allhead' }, h('div', { class: 'grow' }, h('h1', null, '전체 일정'), h('p', { class: 'sub' }, `${md(ds[0])} - ${md(ds[ds.length - 1])} · `, h('span', { class: 'need' }, '★ 챙길 예약')), h('button', { class: 'textlink', onclick: () => document.querySelector('.budget').scrollIntoView({ behavior: 'smooth' }) }, '예상 ' + won(L.budget(t).total))), btn), seg,

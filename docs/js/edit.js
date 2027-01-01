@@ -30,7 +30,7 @@
   function checks(app, was, id) {
     const t = app.trip, x = find(was, id), y = t.events[id], out = [], moved = x && y && (x.day !== y.day || x.time !== y.time || x.swap !== y.swap || (y.swap && !same(x.pos, y.pos)));
     const raw = app.raw.events[id];
-    if (x && raw && (raw.todo || L.BOOKED.test(raw.status || '')) && (!y || moved)) out.push({ t: '예약도 바꿔야 해요', d: '예약번호는 지우지 않고 그대로 뒀어요' });
+    if (x && raw && !(y && y.fly) && (raw.todo || L.BOOKED.test(raw.status || '')) && (!y || moved)) out.push({ t: '예약도 바꿔야 해요', d: '예약번호는 지우지 않고 그대로 뒀어요' });
     if (x && (!y || moved)) for (const d of new Set([x.day, y ? y.day : x.day])) if (L.related(t.days[d].must, x) || (raw && raw.day === d && L.related(app.raw.days[d].must, raw)))
       out.push({ t: '꼭 지킬 시간도 확인해 주세요', d: `${L.md(d)} · ${t.days[d].must}`, b: ['꼭 지킬 시간 고치기', () => must(app, d)] });
     if (y && (!x || x.day !== y.day || x.time !== y.time)) for (const [name, e] of L.clash(t, id)) out.push({ t: `${name} 일정과 시간이 겹칠 수 있어요`, d: `${e.time} ${e.name}` });
@@ -51,7 +51,7 @@
   const restore = (app, id) => commit(app, id, { [root(app, id) + '/hidden']: null, ...stamp(app, root(app, id)) }, '다시 넣었어요');
   function move(app, id) {
     const e = app.trip.events[id];
-    choose({ title: '어느 날로 옮길까요?', hint: e.name, options: Object.keys(app.trip.days).sort().map(d => ({ value: d, label: `${L.longDate(d)} · ${app.trip.days[d].city || L.place(app.trip.days[d])}`, on: d === e.day })), pick: d => {
+    choose({ title: '어느 날로 옮길까요?', hint: e.name, options: Object.keys(app.trip.days).filter(d => !app.trip.days[d].land).sort().map(d => ({ value: d, label: `${L.longDate(d)} · ${app.trip.days[d].city || L.place(app.trip.days[d])}`, on: d === e.day })), pick: d => {
       if (d === e.day) return close(); const r = root(app, id), raw = app.raw.events[id];
       commit(app, id, { [r + '/day']: raw && raw.day === d ? null : d, ...stamp(app, r) }, `${L.md(d)}로 옮겼어요`);
     } });
@@ -100,8 +100,8 @@
     const first = !!(e0.pos && !e0.pos.guess) && start.pos;
     const field = (name, el, hint) => h('label', { class: 'f' }, h('span', null, name), el, hint && h('small', null, hint));
     const I = {
-      time: h('input', { type: 'time', value: start.time }), name: h('input', { type: 'text', value: start.name, maxlength: 100, autocomplete: 'off', enterkeyhint: 'done', placeholder: '예: 젤라토 먹기' }),
-      day: h('select', null, Object.keys(app.trip.days).sort().map(d => h('option', { value: d, selected: d === start.day }, `${L.longDate(d)} · ${app.trip.days[d].city || ''}`))),
+      time: h('input', { type: 'time', value: start.time }), name: h('input', { type: 'text', value: start.name, maxlength: 100, readonly: !!e0.fly, autocomplete: 'off', enterkeyhint: 'done', placeholder: '예: 젤라토 먹기' }),
+      day: h('select', null, Object.keys(app.trip.days).filter(d => !app.trip.days[d].land).sort().map(d => h('option', { value: d, selected: d === start.day }, `${L.longDate(d)} · ${app.trip.days[d].city || ''}`))),
       way: h('textarea', { rows: 2, maxlength: 400, placeholder: '예: 걷기 10분' }), note: h('textarea', { rows: 3, maxlength: 1000 }),
     };
     I.way.value = start.way; I.note.value = start.note;
@@ -112,7 +112,7 @@
     /* 위치 */
     const status = h('p', { class: 'dim', role: 'status' }), panel = h('div'), near = MapView.near(app, e0.day), clearBtn = h('button', { class: 'textlink', type: 'button', onclick: () => set(null) }, '위치 비우기');
     const map = MapView.picker({ app, pos, old: start.pos, near, pick: p => set(p, '', true) });
-    const far = () => pos && first && MapView.km(pos, first) > .2, newName = () => renamed || dirty('name'), swapped = () => !neu && dirty('pos') && (pos ? (first ? !!far() : newName()) : newName());
+    const far = () => pos && first && MapView.km(pos, first) > .2, newName = () => renamed || dirty('name'), swapped = () => !neu && !e0.fly && dirty('pos') && (pos ? (first ? !!far() : newName()) : newName());
     const oldNote = () => start.note && (!renamed || start.note === ((app.raw.events[id] || {}).note || ''));   // 방금 직접 적은 메모는 지우지 않아요
     function set(p, extra, quiet) {
       pos = p && { lat: +(+p.lat).toFixed(6), lng: +(+p.lng).toFixed(6) }; if (!quiet) map.set(pos);
@@ -161,7 +161,7 @@
     I.day.addEventListener('change', show);
     const more = h('details', { class: 'morefold' }, h('summary', null, h('span', { class: 'grow' }, '더 고치기'), side, icon('down')),
       field('날짜', I.day), h('div', { class: 'f' }, h('span', null, '구분'), seg), field('가는 법', I.way), field('메모', I.note));
-    const body = [h('h2', null, neu ? '일정 추가하기' : '일정 고치기'), field('시간', I.time, !neu && !start.time && `지금은 '${e0.time}'이에요. 정해진 시간이 있으면 골라주세요`), field('이름', I.name),
+    const body = [h('h2', null, neu ? '일정 추가하기' : '일정 고치기'), field('시간', I.time, !neu && !start.time && `지금은 '${e0.time}'이에요. 정해진 시간이 있으면 골라주세요`), field('이름', I.name, e0.fly && '도시와 도착 시간은 항공편 고치기에서 바꿔요'),
       h('div', { class: 'f' }, h('span', null, '위치'), map.el, status, hint, h('div', { class: 'row2 even' }, h('button', { class: 'soft', type: 'button', onclick: search }, '이름으로 찾기'), h('button', { class: 'soft', type: 'button', onclick: paste }, '링크나 좌표 넣기')), panel, clearBtn),
       h('div', { class: 'f' }, h('span', null, '예약 파일'), files.el, h('small', null, Files.HELP)), more];
 
@@ -242,5 +242,5 @@
         left: () => { if (!saved && (min.value !== first.min || fare.value !== first.fare || mode !== first.mode)) toast('이동시간을 저장하지 않고 닫았어요', '다시 열기', () => travel(app, id)); } });
     show();
   }
-  window.Edit = { save, travel, nameStay, open, move, remove, restore, reset, must, all, who, booked, list };
+  window.Edit = { save, commit, travel, nameStay, open, move, remove, restore, reset, must, all, who, booked, list };
 })();

@@ -4,6 +4,8 @@
   const WD = ['일', '월', '화', '수', '목', '금', '토'];
   const dateAt = (now, off) => new Date(now + off * MIN).toISOString().slice(0, 10);
   const instant = (day, min) => Date.parse(day + 'T00:00:00Z') + (min - EU) * MIN;
+  /* 일정이 시작하는 순간. 한국에서 하는 일정은 한국 시간으로 세요 */
+  const at = (day, e) => instant(day, e.min) - ((e.off || EU) - EU) * MIN;
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   const isClock = t => /^\d\d:\d\d$/.test(t);
 
@@ -48,15 +50,16 @@
     const kr = dateAt(now, KR), eu = dateAt(now, EU);
     if (kr < first) return { mode: 'before', today: kr, dday: gap(kr, first), first };
     const DEP = /(\d\d):(\d\d) 인천 출발/, dep = (trip.days[first].must || '').match(DEP) || (trip.days[first].must0 || '').match(DEP);
-    if (dep && now < Date.parse(first + 'T' + dep[1] + ':' + dep[2] + ':00+09:00')) return { mode: 'before', today: kr, dday: 0, first };
+    const go = eventsOf(trip, first).find(e => e.fly && e.off === KR); if (go) { if (now < at(first, go)) return { mode: 'before', today: kr, dday: 0, first }; }
+    else if (dep && now < Date.parse(first + 'T' + dep[1] + ':' + dep[2] + ':00+09:00')) return { mode: 'before', today: kr, dday: 0, first };
     if (eu > last) return { mode: 'after' };
     return { mode: 'trip', day: eu < first ? first : eu };
   }
   function nextEvent(trip, day, now, done) {
     const minute = Math.floor(now / MIN) * MIN;
-    const e = eventsOf(trip, day).find(e => !(done && done[e.id]) && instant(day, e.min) >= minute);
+    const e = eventsOf(trip, day).find(e => !(done && done[e.id]) && at(day, e) >= minute);
     if (!e) return null;
-    return { event: e, clock: isClock(e.time), mins: Math.round((instant(day, e.min) - minute) / MIN) };
+    return { event: e, clock: isClock(e.time), mins: Math.round((at(day, e) - minute) / MIN) };
   }
   /* 앱에서 추가한 할 일(todoAdd)을 원본에 더하고 일정과 이어요.
      after가 있으면 그 할 일을 끝낸 다음에 하는 일이라, 날짜도 그 일을 따라가요 */
@@ -167,7 +170,9 @@
       l.forEach((e, i) => { const h = events[e.id].home; if (h && h.moved) for (const y of [l[i], l[i + 1]]) { const x = y && events[y.id]; if (x && !x.added && !x.mod.way && (x.way || x !== events[e.id])) far(x, h); } });
     }
     // '그대로 쓰기'를 누른 구간은 또 달라지기 전까지 안내하지 않아요
-    for (const [, x, o] of all) if (!o.hidden) { if (x.stale && o.wayOk === x.seg) x.stale = false; if (x.stale) delete x.way; x.ride = !x.stale && o.ride && o.way != null ? o.ride : null; }
+    // 비행기에서 내리는 일정은 비행기가 곧 가는 법이라 이동시간을 묻지 않아요
+    const landed = x => { const f = (live.fly || {})[x.prev]; return !!f && !x.way && !f.plus && f.arr === x.time && /도착/.test(x.name); };
+    for (const [, x, o] of all) if (!o.hidden) { if (x.stale && (o.wayOk === x.seg || landed(x))) x.stale = false; if (x.stale) delete x.way; x.ride = !x.stale && o.ride && o.way != null ? o.ride : null; }
     const food = trip.food.map(f => {
       if (f.rank !== '1순위') return f; const r = Object.entries(trip.events).find(([, e]) => e.day === f.day && e.name === f.name); if (!r) return f;
       const x = events[r[0]]; if (!x || x.swap) return null;
@@ -219,6 +224,18 @@
       const first = eventsOf({ events }, ds.find(d => trip.days[d].stay === id)).find(e => e.inn === id && !e.leave);
       for (const [k, e] of Object.entries(events)) if (e.inn === id && !e.leave && (e.kind === '호텔' || /체크인/.test(e.name) || first && first.id === k)) e.innFiles = l;
     }
+    // 항공편. 이름은 도시와 시간에서 만들고, 마지막 비행기가 여행이 끝난 다음 날 내리면 그날도 보여줘요
+    const HOMELAND = /인천|김포|서울|부산|김해|제주/;
+    for (const [id, x] of Object.entries(events)) {
+      const f = (live.fly || {})[id]; if (!f || !f.from || !f.to || x.swap) continue;
+      const arr = isClock(f.arr || '') ? f.arr : '', todo = x.todo && todos[x.todo], land = new Date(Date.parse(x.day) + (f.plus ? 864e5 : 0)).toISOString().slice(0, 10);
+      x.fly = { ...f, arr, land, state: f.state || (todo ? todo.status : x.status) || '할 일' }; if (HOMELAND.test(f.from)) x.off = KR;
+      x.name = `✈ ${f.from} → ${[land !== x.day && arr && md(land), arr, f.to].filter(Boolean).join(' ')}${f.temp ? ' (임시 시간)' : ''}`;
+      if (arr && !trip.days[land] && land > Object.keys(trip.days).sort().pop()) {
+        days[land] = days[land] || { title: `${md(land)} (${WD[new Date(land + 'T00:00:00Z').getUTCDay()]}) ${f.to} 도착`, city: f.to, cur: HOMELAND.test(f.to) ? 'KRW' : 'EUR', land: true };
+        events['land-' + id] = { day: land, time: arr, min: toMin(arr), kind: '이동', name: f.to + ' 도착', mod: {}, swap: false, landOf: id, ...(HOMELAND.test(f.to) ? { off: KR } : {}) };
+      }
+    }
     const members = Object.fromEntries(Object.entries(trip.members || {}).map(([k, m]) => [k, { ...m, name: (live.names || {})[k] || m.name }]));
     return { ...trip, members, plans, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos, stays, sos: over(trip.sos, live.sos), rates };
   }
@@ -268,6 +285,6 @@
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { driveUrl, filesOf, withTodos, cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { at, driveUrl, filesOf, withTodos, cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

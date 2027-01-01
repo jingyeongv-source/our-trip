@@ -115,7 +115,7 @@
     function set(p, extra, quiet) {
       pos = p && { lat: +(+p.lat).toFixed(6), lng: +(+p.lng).toFixed(6) }; if (!quiet) map.set(pos);
       const away = pos && near && MapView.km(pos, near) > 150;
-      status.textContent = [!pos ? '위치를 비워뒀어요. 지도 번호 없이 목록에만 보여요' : !dirty('pos') ? '지금 위치예요' : '바뀔 위치예요. 저장을 눌러야 바뀌어요', extra, away && '이날 다른 장소와 아주 멀어요. 맞는지 봐주세요'].filter(Boolean).join('. '); clearBtn.hidden = !pos; show();
+      status.textContent = [!pos && e0.home && e0.home.pos ? '그날 호텔 위치로 지도에 보여요' : !pos ? '위치를 비워뒀어요. 지도 번호 없이 목록에만 보여요' : !dirty('pos') ? '지금 위치예요' : '바뀔 위치예요. 저장을 눌러야 바뀌어요', extra, away && '이날 다른 장소와 아주 멀어요. 맞는지 봐주세요'].filter(Boolean).join('. '); clearBtn.hidden = !pos; show();
     }
     const near1 = el => setTimeout(() => el.isConnected && el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60);
     /* 구글 지도를 따로 열어서 찾고, 좌표나 링크를 가져오는 칸. 키나 요금이 들지 않아요 */
@@ -203,5 +203,7 @@
     const after = (x, d) => setTimeout(() => !UI.isOpen() && Plan.show(x, d), 420);
     mount(); set(pos); more.open = false;
   }
-  window.Edit = { open, move, remove, restore, reset, must, all, who, booked, list };
+  /* 숙소 이름: 한 밤에만 적으면 나머지 밤에도 같이 나와요 */
+  const nameStay = (app, id, v) => { const r = root(app, id); commit(app, id, { [`${r}/name`]: v === app.raw.events[id].name ? null : v, ...stamp(app, r) }, '숙소 이름을 바꿨어요'); };
+  window.Edit = { nameStay, open, move, remove, restore, reset, must, all, who, booked, list };
 })();

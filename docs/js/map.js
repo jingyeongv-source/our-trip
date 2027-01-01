@@ -56,16 +56,20 @@
     return { on, off };
   }
   /* 키가 필요 없는 구글 지도 길찾기 링크. from이 있으면 거기서 출발해요 */
+  // 위치가 없거나 임시일 때는 적어둔 숙소 주소를 써요
+  const addrOf = (t, x) => { if (!x || x.swap || x.other || x.pos && !x.pos.guess) return ''; const h = x.home; if (h && h.pos && !h.pos.guess) return ''; const id = x.stay || h && h.stay || x.kind === '호텔' && x.day && t.days[x.day].stay, s = id && t.stays[id]; return s && s.addr || ''; };
   function dirUrl(a, e, from) {
     const t = a.trip, D = new URL('https://www.google.com/maps/dir/?api=1'), P = D.searchParams, changed = e.added || e.swap || e.mod.pos, s = e.kind === '호텔' && t.stays[t.days[e.day].stay], ll = p => p.lat + ',' + p.lng;
-    if (!changed && e.map) {
+    const to0 = addrOf(t, e);
+    if (to0 && (e.home || e.kind === '호텔') && !(e.map && !e.stale && !e.pos && !e.home)) P.set('destination', to0);
+    else if (!changed && e.map) {
       const u = new URL(e.map), q = u.searchParams; if (u.pathname.includes('/dir') && !e.stale) return e.map;
       const to = s && s.addr && !e.mod.day ? s.addr : q.get('destination') || q.get('query'); if (!to) return e.map;
       P.set('destination', to); if (to === q.get('query') && q.get('query_place_id')) P.set('destination_place_id', q.get('query_place_id'));
-    } else if (e.pos) P.set('destination', ll(e.pos));
+    } else if (e.pos || e.home && e.home.pos) P.set('destination', ll(e.pos || e.home.pos));
     else if (changed) P.set('destination', [e.name, t.days[e.day].city].filter(Boolean).join(', '));
     else return null;
-    if (from && from.pos) P.set('origin', ll(from.pos));
+    const o = from && (from.pos || from.home && from.home.pos), fa = addrOf(t, from); if (fa) P.set('origin', fa); else if (o) P.set('origin', ll(o));
     return D.href;
   }
   /* 그날(없으면 같은 도시의) 시내 가운데 */
@@ -188,8 +192,8 @@
     const o = spread(ps, full ? { l: ox + 4, r: ox + cw - 4, t: oy + 4, b: oy + ch - 24 } : { l: ox + 2, r: ox + cw - 2, t: oy + 2, b: oy + ch - 24 }, btn);
     l.el.replaceChildren(...shown.flatMap((p, i) => {
       const a = ps[i], b = o[i], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy), at = (x, y) => `left:${x}px;top:${y}px`;
-      const btn = h('button', { class: 'pin' + (p.start ? ' from' : '') + (p.guess ? ' guess' : '') + (p.e.id === focus ? ' on' : ''), 'data-id': p.e.id, 'data-k': p.e.kind, 'aria-label': (p.start ? `출발하는 호텔 ${p.e.name}` : `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}`) + (p.guess ? ' 임시 위치' : ''), style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
-        onclick: () => p.start ? full ? Plan.hotel(app, p.e) : Plan.top() : full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id) }, h('span', null, p.start ? icon('호텔', 18) : p.no), p.guess && h('i', null, '임시 위치'));
+      const btn = h('button', { class: 'pin' + (p.bed ? ' from' : '') + (p.guess ? ' guess' : '') + (p.ids.includes(focus) ? ' on' : ''), 'data-id': p.e.id, 'data-ids': p.ids.join(' '), 'data-k': p.bed ? '호텔' : p.e.kind, 'aria-label': (p.bed ? `호텔 ${p.bed.name}` : `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}`) + (p.guess ? ' 임시 위치' : ''), style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
+        onclick: () => p.bed && full ? Plan.hotel(app, p.bed) : full ? Detail.event(app, p.e.id) : Plan.reveal(p.e.id) }, h('span', null, p.bed ? icon('호텔', 18) : p.no), p.guess && h('i', null, '임시 위치'));
       google.maps.OverlayView.preventMapHitsFrom(btn);
       return [d > 6 && h('i', { class: 'lead', style: `${at(b.x, b.y)};width:${d}px;transform:rotate(${Math.atan2(dy, dx)}rad)` }), d > 6 && h('i', { class: 'spot', style: at(a.x, a.y) }), btn];
     }).filter(Boolean), ...(me ? [(q => h('i', { class: 'me', 'aria-label': '내 위치', style: `left:${q.x}px;top:${q.y}px` }))(px(me))] : []));
@@ -216,13 +220,17 @@
     if (w) { note.replaceChildren(h('p', null, w.text), ...(w.btn ? [h('button', { class: 'textlink', onclick: w.act }, w.btn)] : [])); return; }
     if (state === 'idle') { tools.replaceChildren(h('p', null, '지도를 불러오고 있어요')); return open(); }
     if (state !== 'ready' || !canvas.clientWidth) return;
-    const { on } = points(app, day), st = L.startOf(app.trip, day); if (st && st.pos) on.unshift({ e: st, lat: st.pos.lat, lng: st.pos.lng, guess: !!st.pos.guess, start: true });
+    // 번호 있는 곳 + 호텔(아침 출발, 짐 싸기, 휴식). 호텔은 번호 대신 침대 표시예요
+    const st = L.startOf(app.trip, day), no = Object.fromEntries(points(app, day).on.map(p => [p.e.id, p.no]));
+    const path = [...(st && st.pos ? [{ e: st, bed: st }] : []), ...L.eventsOf(app.trip, day).map(e => e.pos ? { e, no: no[e.id] } : e.home && e.home.pos ? { e, bed: e.home } : null).filter(Boolean)]
+      .map(p => { const q = p.bed ? p.bed.pos : p.e.pos; return { ...p, lat: q.lat, lng: q.lng, guess: !!q.guess, ids: [p.e.id] }; });
+    const on = []; for (const p of path) { const q = p.bed && on.find(q => q.bed && km(p, q) < .05); if (q) q.ids.push(p.e.id); else on.push(p); }   // 같은 호텔은 핀 하나로
     const city = center(on), far = on.length - city.length;
     shown = on; lines.forEach(x => x.setMap(null));
     const dot = { icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: css('--route'), strokeWeight: 3, scale: 2 }, offset: '0', repeat: '11px' };
-    lines = routes(app, day, on).map(l => new google.maps.Polyline({ map, path: l.map(p => ({ lat: p.lat, lng: p.lng })), strokeOpacity: 0, clickable: false, icons: [dot] }));
-    const b = (t, f, c) => h('button', { class: c || '', onclick: f }, t), all = c => far > 0 && b(whole ? '시내만 보기' : '전체 보기', () => { whole = !whole; paint(); }, c);
-    tools.replaceChildren(...[all('all'), full && b('내 위치', locateMe, 'mine')].filter(Boolean));
+    lines = routes(app, day, path).map(l => new google.maps.Polyline({ map, path: l.map(p => ({ lat: p.lat, lng: p.lng })), strokeOpacity: 0, clickable: false, icons: [dot] }));
+    const b = (t, f, c) => h('button', { class: c || '', onclick: f }, t), wide = c => far > 0 && b(whole ? '시내만 보기' : '전체 보기', () => { whole = !whole; paint(); }, c);
+    tools.replaceChildren(...[wide('all'), full && b('내 위치', locateMe, 'mine')].filter(Boolean));
     layer.draw();
     const k = [day, whole, on.map(p => p.lat + ',' + p.lng)].join('|'); if (k !== fitted && on.length && !(fitted === 'pan' && k === last)) { fitted = last = k; fit(whole ? on : city); }
   }
@@ -233,7 +241,7 @@
   let rt = 0; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { if (state === 'ready' && !host && canvas.clientWidth) { paint(); layer.draw(); } }, 120); }).observe(box);
   /* 목록을 보다가 지금 일정의 핀이 지도 밖에 있으면 그 핀으로 옮겨요 */
   function follow(on) {
-    if (state !== 'ready' || full || host) return; const p = shown.find(p => p.e.id === focus), q = p && box.querySelector(`.pin[data-id="${focus}"]`); if (!q) return;
+    if (state !== 'ready' || full || host) return; const p = shown.find(p => p.ids.includes(focus)), q = p && box.querySelector(`.pin[data-id="${p.e.id}"]`); if (!q) return;
     const a = q.getBoundingClientRect(), b = box.getBoundingClientRect(), city = center(shown).includes(p);
     if (!on || city) { if (fitted === 'pan') { fitted = ''; paint(); } }
     else if (fitted !== 'pan' ? a.left < b.left || a.right > b.right || a.top < b.top || a.bottom > b.bottom : panned !== focus) { map.panTo({ lat: p.lat, lng: p.lng }); fitted = 'pan'; panned = focus; }
@@ -268,7 +276,7 @@
     /* url: 길찾기, route: 바로 앞 일정에서 출발하는 길찾기 */
     info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev] || L.startOf(a.trip, e.day)) }; },
     sync(a, d) { app = a; if (d !== day) { day = d; whole = false; } paint(); },
-    focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.id === id)); },
+    focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.ids.split(' ').includes(id))); },
     follow, expand,
     leave() { if (full) history.back(); me = null; },
   };

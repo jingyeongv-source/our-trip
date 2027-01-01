@@ -12,10 +12,12 @@
       .map(([id, e]) => ({ id, ...e })).sort((a, b) => a.min - b.min || (a.id < b.id ? -1 : 1));
   }
   /* 아침에 출발하는 곳: 전날 밤에 묵은 호텔. 여행 첫날은 없어요 */
-  function startOf(trip, day) {
-    const prev = Object.keys(trip.days).sort().filter(d => d < day).pop(); if (!prev) return null;
-    const e = eventsOf(trip, prev).filter(e => e.kind === '호텔').pop(), stay = trip.days[prev].stay, s = trip.stays[stay], own = e && e.mod && (e.added || e.swap || e.mod.name);
-    return e || s ? { id: 'start', name: e ? e.name : s.name, kind: '호텔', pos: e && e.pos, event: e && e.id, stay: own ? null : s && stay, moved: !!own } : null;
+  const HOME = /호텔|숙소|체크인|체크아웃|짐 싸기/;
+  function startOf(trip, day) { const prev = Object.keys(trip.days).sort().filter(d => d < day).pop(); return prev ? nightOf(trip, prev) : null; }
+  /* 그날 밤 묵는 호텔 */
+  function nightOf(trip, day) {
+    const e = eventsOf(trip, day).filter(e => e.kind === '호텔').pop(), stay = trip.days[day].stay, s = trip.stays[stay], own = e && (e.added || e.swap || e.other);
+    return e || s ? { id: 'start', name: e ? e.name : s.name, kind: '호텔', pos: e && e.pos, event: e && e.id, stay: own ? null : s && stay, moved: !!(own || e && e.far) } : null;
   }
   function mealName(trip, e) {
     const f = trip.food.find(f => f.day === e.day && f.name === e.name && f.rank === '1순위');
@@ -83,8 +85,23 @@
       if (Object.keys(x.mod).length) x.base = e;
       all.push([id, x, o]);
     }
+    /* 숙소는 여러 밤을 묵으니, 한 밤에서 정한 이름과 위치를 나머지 밤에도 같이 써요 */
+    const stays = over(trip.stays, live.stay);
+    for (const [sid, s] of Object.entries(stays)) {
+      const nights = all.filter(([, x, o]) => !x.added && !o.hidden && !x.mod.day && x.kind === '호텔' && trip.days[x.day].stay === sid); if (!nights.length) continue;
+      const src = nights.filter(([, x]) => x.mod.name || x.swap || x.mod.pos).sort((a, b) => (b[1].at || 0) - (a[1].at || 0))[0], raw = trip.events[nights[0][0]], open = /미정/.test(raw.name);   // open: 엑셀에서 아직 안 정한 숙소
+      const was = spot((live.map || {})[nights[0][0]]), named = src && (src[1].mod.name || src[1].swap), name = named ? src[1].name : open && s.addr ? s.name : null, swap = !!src && src[1].swap && !open, pos = src && src[1].pos;
+      const far = !!(pos && !pos.guess && was && Math.hypot((pos.lat - was.lat) * 111, (pos.lng - was.lng) * 111 * Math.cos(was.lat * Math.PI / 180)) > .3);
+      s.night = src ? src[0] : nights[0][0]; if (name) { s.name = name; if (open) delete s.memo; } s.guess = !(pos || was) || !!(pos || was).guess;
+      for (const n of nights) {
+        const x = n[1], base = trip.events[n[0]]; x.far = far;
+        if (name) x.name = name;
+        if (src && n !== src) { x.pos = pos ? { ...pos } : null; if (swap) { x.other = true; delete x.map; delete x.altMap; delete x.alt; } }
+        if (open && name) { x.swap = false; for (const k of ['status', 'open', 'openUrl']) if (base[k]) x[k] = base[k]; if ((n[2].note || base.note) === base.note) delete x.note; }   // 정했어도 예약은 아직일 수 있어요
+      }
+    }
     for (const [id, x, o] of all) {
-      x.key = id + (x.mod.day ? '@' + x.day : '') + (x.added || x.swap ? '@' + (x.pos ? x.pos.lat.toFixed(4) + ',' + x.pos.lng.toFixed(4) : x.name) : '');
+      x.key = id + (x.mod.day ? '@' + x.day : '') + (x.added || x.swap || x.far || x.other ? '@' + (x.pos ? x.pos.lat.toFixed(4) + ',' + x.pos.lng.toFixed(4) : x.name) : '');
       x.bookSig = o.hidden ? 'hidden' : [x.day, x.time, x.key].join('|');
       x.rebook = !x.added && !!(x.todo || BOOKED.test(x.base && x.base.status || '')) && !!(x.mod.hidden || x.mod.day || x.mod.time || x.swap) && o.bookOk !== x.bookSig;
       if (o.hidden) removed.push({ id, ...x }); else events[id] = x;
@@ -102,6 +119,15 @@
       const s = startOf({ days: trip.days, stays: trip.stays, events }, d), f = s && s.moved && eventsOf({ events }, d)[0], x = f && events[f.id];
       if (x && !x.added && !x.mod.way) { x.stale = true; delete x.way; }
     }
+    // 같은 숙소가 여러 날이면 한 번 넣은 위치를 같이 써요
+    for (const x of Object.values(events)) if (x.kind === '호텔' && !x.pos && !x.swap && !x.added) { const y = Object.values(events).find(y => y.kind === '호텔' && y.pos && !y.swap && y.name === x.name); if (y) x.pos = { ...y.pos }; }
+    // 위치가 따로 없는 호텔 일정(짐 싸기, 휴식, 체크인)은 그날 호텔에서 해요
+    for (const d of Object.keys(trip.days)) {
+      const T = { days: trip.days, stays: trip.stays, events }, am = startOf(T, d), l = eventsOf(T, d), pm = nightOf(T, d);
+      l.forEach((e, i) => { if (!e.pos && !e.swap && e.kind !== '호텔' && HOME.test(e.name)) { const p = !i || /체크아웃/.test(e.name) ? am || pm : pm || am; if (p) events[e.id].home = p; } });
+      // 숙소가 처음 위치에서 멀어졌으면, 숙소에 들렀다 나오는 이동시간도 다시 봐야 해요
+      l.forEach((e, i) => { const h = events[e.id].home; if (h && h.moved) for (const y of [l[i], l[i + 1]]) { const x = y && events[y.id]; if (x && !x.added && !x.mod.way && (x.way || x !== events[e.id])) { x.stale = true; delete x.way; } } });
+    }
     const food = trip.food.map(f => {
       if (f.rank !== '1순위') return f; const r = Object.entries(trip.events).find(([, e]) => e.day === f.day && e.name === f.name); if (!r) return f;
       const x = events[r[0]]; if (!x || x.swap) return null;
@@ -116,7 +142,7 @@
     for (const d of Object.keys(days)) days[d].must0 = trip.days[d].must;
     const spend = Object.entries(live.spend || {}).filter(([, s]) => s && s.day && s.amt).map(([id, s]) => ({ id, ...s }))
       .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.ts || 0) - (a.ts || 0));
-    return { ...trip, days, events, removed, food, moves, lost, check, spend, todos: over(trip.todos, live.todo), stays: over(trip.stays, live.stay), sos: over(trip.sos, live.sos), rates: { ...trip.rates, ...(live.rates || {}) } };
+    return { ...trip, days, events, removed, food, moves, lost, check, spend, todos: over(trip.todos, live.todo), stays, sos: over(trip.sos, live.sos), rates: { ...trip.rates, ...(live.rates || {}) } };
   }
   /* '꼭 지킬 시간'에 나오는 일정인지 */
   function related(must, e) {

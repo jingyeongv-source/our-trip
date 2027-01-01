@@ -10,8 +10,10 @@
       const s = app.trip.stays[id], e = Object.values(app.trip.events).find(e => e.kind === '호텔' && e.name === s.name && e.map), me = () => stay(app, id);
       const map = e ? e.map : s.addr && 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.addr);
       return [[h('p', { class: 'kind' }, `${s.name} · ${s.when}`), s.addr ? h('p', { class: 'addr' }, s.addr) : h('h2', null, '주소를 아직 안 적었어요'),
-        s.memo && h('p', { class: 'how' }, s.memo), digits(s.tel) && Detail.link(tel(s.tel), '전화 ' + s.tel, 'textlink'),
-        h('div', { class: 'two' }, Detail.text(s.addr ? '주소 고치기' : '주소 적기', () => edit(app, `stay/${id}/addr`, '주소를 적어주세요', () => app.trip.stays[id].addr, me), 'soft'),
+        s.memo && h('p', { class: 'how' }, s.memo), s.guess && h('p', { class: 'how' }, '지도에는 아직 정확한 위치가 없어요. 아래에서 정해주세요'), digits(s.tel) && Detail.link(tel(s.tel), '전화 ' + s.tel, 'textlink'),
+        s.night && h('div', { class: 'two' }, Detail.text('이름 고치기', () => ask({ title: '숙소 이름을 적어주세요', current: () => /미정/.test(app.raw.events[s.night].name) && s.name === app.raw.stays[id].name ? '' : app.trip.stays[id].name, save: v => { if (v && v !== app.trip.stays[id].name) Edit.nameStay(app, app.trip.stays[id].night, v); me(); } }), 'soft'),
+          Detail.text('지도 위치 정하기', () => Edit.open(app, s.night), 'soft')),
+        h('div', { class: 'two bare' }, Detail.text(s.addr ? '주소 고치기' : '주소 적기', () => edit(app, `stay/${id}/addr`, '주소를 적어주세요', () => app.trip.stays[id].addr, me), 'soft'),
           Detail.text(s.tel ? '전화 고치기' : '전화 적기', () => edit(app, `stay/${id}/tel`, '전화번호를 적어주세요', () => app.trip.stays[id].tel, me, 'tel'), 'soft'))],
       map ? Detail.link(map, '지도 열기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];
     }, { live: true });

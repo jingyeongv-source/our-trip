@@ -5,12 +5,12 @@
   const fixed = q.get('now') ? Date.parse(q.get('now') + ':00+02:00') : null;
   if (/^(light|dark)$/.test(q.get('theme') || '')) document.documentElement.dataset.theme = q.get('theme');
   const now = () => fixed || Date.now();
-  const TABS = [['today', '오늘'], ['plan', '일정'], ['book', '예약'], ['money', '경비'], ['more', '더보기']];
+  const TABS = [['today', '오늘'], ['plan', '일정'], ['all', '전체'], ['book', '예약'], ['money', '경비'], ['more', '더보기']];
   let tab = 'today';
-  const app = window.App = { store: S, set: S.set, draw, now, get offline() { return offline; } };
+  const app = window.App = { store: S, set: S.set, draw, go, now, get offline() { return offline; } };
   const main = h('main'), nav = h('nav', { 'aria-label': '메뉴' }, TABS.map(([id, name]) => h('button', { 'data-t': id, onclick: () => go(id) }, icon(id, 25), h('span', null, name))));
   const ENTER = { plan: () => Plan.enter(app, now()), money: () => Money.enter(app, now()) };
-  const VIEW = { today: () => Today(app, now()), plan: () => Plan.view(app), book: () => Book(app, now()), money: () => Money(app, now()), more: () => More(app, now()) };
+  const VIEW = { today: () => Today(app, now()), plan: () => Plan.view(app), all: () => All(app, now()), book: () => Book(app, now()), money: () => Money(app, now()), more: () => More(app, now()) };
 
   function go(id) {
     if (id === tab) return tab === 'plan' ? Plan.top() : scrollTo({ top: 0, behavior: 'smooth' });
@@ -38,7 +38,7 @@
     const out = [off, ...VIEW[tab]()].filter(Boolean);
     // 지도가 깜빡이지 않게, 같은 화면이면 그대로 둬요
     const root = out[out.length - 1];
-    if (tab === 'plan' && root === main.lastChild) { while (main.firstChild !== root) main.firstChild.remove(); main.prepend(...out.slice(0, -1)); }
+    if (root && root === main.lastChild) { while (main.firstChild !== root) main.firstChild.remove(); main.prepend(...out.slice(0, -1)); }
     else if (out.length !== main.children.length || out.some((x, i) => x !== main.children[i])) main.replaceChildren(...out);
     if (tab !== 'plan') Plan.leave();
   }

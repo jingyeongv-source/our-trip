@@ -29,7 +29,8 @@
     if (first) { first = false; if (ph.day) opened.add(KEY(ph.day)); }   // 여행 중에는 오늘을 펼쳐둬요
     for (const d of ds) { const c = t.days[d].city, g = groups[groups.length - 1]; g && g.c === c ? g.l.push(d) : groups.push({ c, l: [d] }); }
     label(app);
-    const seg = h('div', { class: 'seg views', role: 'group', 'aria-label': '보는 방법' }, [[false, '날짜별'], [true, '모아보기']].map(([v, name]) => h('button', { 'aria-pressed': String(gather === v), onclick: () => { gather = v; app.draw(); } }, name)));
+    const seg = h('div', { class: 'seg views', role: 'group', 'aria-label': '보는 방법' }, [[false, '날짜별'], [true, '모아보기'], ['files', '예약 파일']].map(([v, name]) => h('button', { 'aria-pressed': String(gather === v), onclick: () => { gather = v; app.draw(); } }, name)));
+    if (gather === 'files') return [h('section', { class: 'hero allhead' }, h('div', { class: 'grow' }, h('h1', null, '예약 파일 모아보기'), h('p', { class: 'sub' }, '누르면 구글 드라이브가 새 창에서 열려요'))), seg, ...Files.all(app, ph.day)];
     if (gather) return [h('section', { class: 'hero allhead' }, h('div', { class: 'grow' }, h('h1', null, '모아보기'), h('p', { class: 'sub' }, '관광지마다 할 것을 도시와 종류로 골라요'))), seg, ...Spots.all(app)];
     return [h('section', { class: 'hero allhead' }, h('div', { class: 'grow' }, h('h1', null, '전체 일정'), h('p', { class: 'sub' }, `${md(ds[0])} - ${md(ds[ds.length - 1])} · `, h('span', { class: 'need' }, '★ 챙길 예약')), h('button', { class: 'textlink', onclick: () => document.querySelector('.budget').scrollIntoView({ behavior: 'smooth' }) }, '예상 ' + won(L.budget(t).total))), btn), seg,
       ...groups.map(g => h('section', { class: 'acity' }, h('h2', { class: 'label' }, g.c + ' ', h('span', null, g.l.length > 1 ? `${md(g.l[0])} - ${md(g.l[g.l.length - 1])}` : md(g.l[0]))), h('div', { class: 'group' }, g.l.map(d => day(app, d, ds.indexOf(d), ph.day === d))))),

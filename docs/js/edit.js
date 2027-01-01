@@ -148,7 +148,7 @@
       for (const i of [q, c]) i.addEventListener('keydown', e => e.key === 'Enter' && !e.isComposing && (e.preventDefault(), run()));
       panel.replaceChildren(h('div', { class: 'f' }, q, h('div', { class: 'row2' }, c, b)), out, h('a', { class: 'by', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '장소 찾기 © OpenStreetMap contributors')); near1(panel);
     }
-    const hint = h('p', { class: 'dim', role: 'status', hidden: true });
+    const hint = h('p', { class: 'dim', role: 'status', hidden: true }), files = Files.editor(app, id || 'new');
     function show() {
       seg.childNodes.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === kind)));
       side.textContent = `${L.md(I.day.value)} · ${kind}`;
@@ -162,11 +162,12 @@
     const more = h('details', { class: 'morefold' }, h('summary', null, h('span', { class: 'grow' }, '더 고치기'), side, icon('down')),
       field('날짜', I.day), h('div', { class: 'f' }, h('span', null, '구분'), seg), field('가는 법', I.way), field('메모', I.note));
     const body = [h('h2', null, neu ? '일정 추가하기' : '일정 고치기'), field('시간', I.time, !neu && !start.time && `지금은 '${e0.time}'이에요. 정해진 시간이 있으면 골라주세요`), field('이름', I.name),
-      h('div', { class: 'f' }, h('span', null, '위치'), map.el, status, hint, h('div', { class: 'row2 even' }, h('button', { class: 'soft', type: 'button', onclick: search }, '이름으로 찾기'), h('button', { class: 'soft', type: 'button', onclick: paste }, '링크나 좌표 넣기')), panel, clearBtn), more];
+      h('div', { class: 'f' }, h('span', null, '위치'), map.el, status, hint, h('div', { class: 'row2 even' }, h('button', { class: 'soft', type: 'button', onclick: search }, '이름으로 찾기'), h('button', { class: 'soft', type: 'button', onclick: paste }, '링크나 좌표 넣기')), panel, clearBtn),
+      h('div', { class: 'f' }, h('span', null, '예약 파일'), files.el, h('small', null, Files.HELP)), more];
 
     /* 상대방이 같은 일정을 바꿨을 때: 내가 적은 칸은 그대로, 안 건드린 칸만 새 내용으로 */
     function watch() {
-      if (neu) return;
+      if (neu) return; files.watch();
       const e = app.trip.events[id]; if (!e) { if (!gone) { gone = true; say(`${L.mate(app.trip, app.me)} 방금 이 일정을 뺐어요. 저장하면 다시 들어가요`); } return; }
       const back = gone; gone = false;
       const n = pick(e), l = Object.keys(n).filter(k => !same(n[k], start[k])); if (!l.length) { seen = e.at; if (back) say(''); return; }
@@ -176,17 +177,18 @@
       const told = l.filter(k => k !== 'way' || e.at !== seen); seen = e.at;
       if (told.length) say(`${L.mate(app.trip, app.me)} 방금 바꿨어요 (${told.map(k => NAMES[k] + (k === 'time' ? ' ' + e.time : k === 'day' ? ' ' + L.md(n.day) : k === 'name' ? ' ' + n.name : '')).join(', ')})` + (mine.length ? '. 저장하면 내가 적은 내용으로 바뀌어요' : ''));
     }
-    const mount = () => sheet(neu ? '일정 추가하기' : '일정 고치기', () => [body, [msg, h('button', { class: 'btn', onclick: () => done() }, '저장')]], { watch, left: () => { if (Object.keys(NAMES).some(dirty)) toast('저장하지 않고 닫았어요', '이어서 고치기', () => { mount(); set(pos); }); } });
+    const mount = () => sheet(neu ? '일정 추가하기' : '일정 고치기', () => [body, [msg, h('button', { class: 'btn', onclick: () => done() }, '저장')]], { watch, left: () => { if (Object.keys(NAMES).some(dirty) || files.dirty()) toast('저장하지 않고 닫았어요', '이어서 고치기', () => { mount(); set(pos); }); } });
 
     function done() {
       const v = Object.fromEntries(Object.keys(NAMES).map(k => [k, val(k)]));
       if (!v.name) { say('이름을 적어주세요'); return I.name.focus(); }
       if (!v.time && (neu || start.time)) { say('시간을 골라주세요'); return I.time.focus(); }
+      const nid = neu && Store.id(), fch = files.collect(nid); if (!fch) return;
       if (neu) {
-        const nid = Store.id(), item = { day: v.day, time: v.time, kind: v.kind, name: v.name, by: app.me || null, at: Date.now() };
+        const item = { day: v.day, time: v.time, kind: v.kind, name: v.name, by: app.me || null, at: Date.now() };
         for (const k of ['way', 'note', 'pos']) if (v[k]) item[k] = v[k];
         if (item.way) item.wayFor = L.merge(app.raw, app.store.preview({ ['add/' + nid]: item })).events[nid].sig;
-        commit(app, nid, { ['add/' + nid]: item }, '일정에 넣었어요'); return after(nid, v.day);
+        commit(app, nid, { ['add/' + nid]: item, ...fch }, '일정에 넣었어요'); return after(nid, v.day);
       }
       const r = root(app, id), raw = app.raw.events[id], ch = {}, put = (k, x) => { ch[`${r}/${k}`] = x; };
       const swap = swapped();
@@ -199,9 +201,9 @@
       if (raw && e0.swap && dirty('pos') && ch[r + '/pos'] === null && v.pos && v.name === raw.name) { put('swap', null); if (!v.note) put('note', null); }   // 처음 장소로 돌아왔어요
       if (dirty('way')) put('way', v.way || (raw && raw.way ? '' : null)); else if (swap) { put('way', null); put('wayFor', null); put('ride', null); }
       if (gone) put('hidden', null);
-      if (!Object.keys(ch).length) return close();
+      if (!Object.keys(ch).length) { if (!Object.keys(fch).length) return close(); UI.freeze(); const undo = save(app, fch); close(); toast('예약 파일을 저장했어요', '되돌리기', undo); return after(id, v.day); }
       if (dirty('way')) { put('wayFor', L.merge(app.raw, app.store.preview(ch)).events[id].sig); put('ride', null); }
-      commit(app, id, { ...ch, ...stamp(app, r) }, '일정을 바꿨어요', where); after(id, v.day);
+      commit(app, id, { ...ch, ...fch, ...stamp(app, r) }, '일정을 바꿨어요', where); after(id, v.day);
     }
     const after = (x, d) => setTimeout(() => !UI.isOpen() && Plan.show(x, d), 420);
     mount(); set(pos); more.open = false; if (renamed) search();
@@ -240,5 +242,5 @@
         left: () => { if (!saved && (min.value !== first.min || fare.value !== first.fare || mode !== first.mode)) toast('이동시간을 저장하지 않고 닫았어요', '다시 열기', () => travel(app, id)); } });
     show();
   }
-  window.Edit = { travel, nameStay, open, move, remove, restore, reset, must, all, who, booked, list };
+  window.Edit = { save, travel, nameStay, open, move, remove, restore, reset, must, all, who, booked, list };
 })();

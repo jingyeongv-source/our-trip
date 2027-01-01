@@ -9,7 +9,7 @@
     sheet('숙소', () => {
       const s = app.trip.stays[id], me = () => stay(app, id), url = Detail.innUrl(app, id);
       return [[h('p', { class: 'kind' }, '숙소 · ' + s.when), h('h2', null, s.label || s.name), s.memo && h('p', { class: 'how' }, s.memo), s.guess && h('p', { class: 'how' }, '지도에는 아직 정확한 위치가 없어요. 아래에서 정해주세요'),
-        h('dl', null, Detail.inn(app, id, me, true)),
+        h('dl', null, Detail.inn(app, id, me, true), Files.row(app, id, s.label || s.name, s.files || [], me)),
         s.night && h('div', { class: 'two' }, Detail.text('이름 고치기', () => ask({ title: '숙소 이름을 적어주세요', current: () => /미정/.test(app.raw.events[s.night].name) && s.name === app.raw.stays[id].name ? '' : app.trip.stays[id].name, save: v => { if (v && v !== app.trip.stays[id].name) Edit.nameStay(app, app.trip.stays[id].night, v); me(); } }), 'soft'),
           Detail.text('지도 위치 정하기', () => Edit.open(app, s.night), 'soft'))],
       url ? Detail.link(url, '길찾기') : h('button', { class: 'btn', onclick: close }, '확인했어요')];

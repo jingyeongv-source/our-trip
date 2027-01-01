@@ -69,6 +69,14 @@
     }
     return { ...trip, todos, events };
   }
+  /* 구글 드라이브 주소만 받아요. 같이 복사된 글이 있으면 주소만 꺼내요 */
+  function driveUrl(text) {
+    const s = String(text || '').trim(), m = s.match(/https?:\/\/\S+/i), t = m ? m[0] : /^(drive|docs)\.google\.com\//i.test(s) ? 'https://' + s.split(/\s/)[0] : '';
+    let u; try { u = new URL(t); } catch { return ''; }
+    if (!['drive.google.com', 'docs.google.com'].includes(u.hostname) || u.port || u.username || u.password || u.pathname.length < 2) return '';
+    u.protocol = 'https:'; return u.href;
+  }
+  const filesOf = (live, owner) => Object.entries(((live || {}).files || {})[owner] || {}).filter(([, f]) => f && f.url && driveUrl(f.url)).map(([id, f]) => ({ ...f, id, name: f.name || '예약 파일', url: driveUrl(f.url) })).sort((a, b) => a.id < b.id ? -1 : 1);
   function urgent(trip, status) {
     return Object.entries(trip.todos).map(([id, t]) => ({ id, ...t, status: (status && status[id]) || t.status }))
       .filter(t => t.status !== '완료')
@@ -204,6 +212,13 @@
     for (const [id, x] of Object.entries(events)) { const t = (live.tips || {})[id]; if (t && (t.todo || t.care) && !(x.swap && t.of !== x.name)) x.tip = { todo: t.todo || '', care: t.care || '', did: (live.did || {})[id] || null }; }
     // 여기서 할 것 목록. 다른 장소로 바꾼 일정에는 예전 장소 것을 보여주지 않아요
     for (const [id, x] of Object.entries(events)) { const l = Object.entries((live.spots || {})[id] || {}).filter(([, s]) => s && s.n && s.k && !(x.swap && s.of !== x.name)).map(([k, s]) => ({ ...s, id: k })).sort((a, b) => (a.o || 0) - (b.o || 0)); if (l.length) x.spots = l; }
+    // 예약 파일 링크. 숙소의 파일은 숙소에 처음 가는 일정, 체크인, 호텔 카드에도 보여줘요
+    for (const [id, x] of [...Object.entries(events), ...removed.map(x => [x.id, x])]) { const l = filesOf(live, id); if (l.length) x.files = l; }
+    for (const [id, s] of Object.entries(stays)) {
+      const l = filesOf(live, id), ds = Object.keys(trip.days).sort(); if (!l.length) continue; s.files = l;
+      const first = eventsOf({ events }, ds.find(d => trip.days[d].stay === id)).find(e => e.inn === id && !e.leave);
+      for (const [k, e] of Object.entries(events)) if (e.inn === id && !e.leave && (e.kind === '호텔' || /체크인/.test(e.name) || first && first.id === k)) e.innFiles = l;
+    }
     const members = Object.fromEntries(Object.entries(trip.members || {}).map(([k, m]) => [k, { ...m, name: (live.names || {})[k] || m.name }]));
     return { ...trip, members, plans, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos, stays, sos: over(trip.sos, live.sos), rates };
   }
@@ -253,6 +268,6 @@
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { withTodos, cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { driveUrl, filesOf, withTodos, cityOf, isDiner, mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

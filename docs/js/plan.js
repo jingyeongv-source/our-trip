@@ -73,7 +73,7 @@
     }, { live: true });
   }
 
-  const wrap = (app, e, c) => e.spots ? h('div', { class: 'cardbox' }, c, Spots.fold(app, e)) : c;
+  const wrap = (app, e, c) => { const f = [...(e.files || []), ...(e.innFiles || [])]; return e.spots || f.length ? h('div', { class: 'cardbox' }, c, f.length > 0 && Files.button(f), e.spots && Spots.fold(app, e)) : c; };
   function card(app, e, no, first, next, past) {
     const b = badge(app, e), mv = !first && moveText(e), photo = Art.photo(app, e);
     const by = (e.added || Object.keys(e.mod).length > 0) && Edit.who(app, e);

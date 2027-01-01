@@ -2,7 +2,7 @@
    키는 이 파일에 없어요. 로그인한 뒤 Firebase(live/mapsKey)에서만 가져와요. */
 (function () {
   const { h, icon, sheet, close, toast, ask } = UI, L = Logic, R = Math.PI / 180;
-  let state = 'idle', map, layer, lines = [], me = null, whole = false, fitted = '', shown = [], app, day, full = false, focus = null, cut = 0, W = 34, H = 34, host = null;
+  let state = 'idle', map, layer, lines = [], me = null, whole = false, fitted = '', panned = null, last = '', shown = [], app, day, full = false, focus = null, W = 34, H = 34, host = null;
   const canvas = h('div', { class: 'canvas' }), tools = h('div', { class: 'maptools' }), note = h('div', { class: 'mapnote', role: 'status', hidden: true });
   const box = h('div', { class: 'mapbox' }, canvas, note, tools);
 
@@ -11,16 +11,16 @@
     { elementType: 'geometry', stylers: [{ color: c.land }] }, { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
     { elementType: 'labels.text.fill', stylers: [{ color: c.text }] }, { elementType: 'labels.text.stroke', stylers: [{ color: c.land }, { weight: 3 }] },
     { featureType: 'administrative', elementType: 'geometry', stylers: [{ visibility: 'off' }] }, { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
-    { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: c.city }] },   // 큰 도시 이름은 더 연하게
-    { featureType: 'landscape', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+    { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: c.city }] },
+    { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: c.green }] }, { featureType: 'landscape', elementType: 'labels', stylers: [{ visibility: 'off' }] },
     { featureType: 'poi', stylers: [{ visibility: 'off' }] }, { featureType: 'poi.park', elementType: 'geometry', stylers: [{ visibility: 'on' }, { color: c.park }] },
     { featureType: 'transit', stylers: [{ visibility: 'off' }] },
     { featureType: 'road', elementType: 'labels', stylers: [{ visibility: local ? 'on' : 'off' }] }, { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
     { featureType: 'road', elementType: 'geometry', stylers: [{ color: c.road }] }, { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: c.high }] },
     { featureType: 'road.local', stylers: [{ visibility: local ? 'on' : 'off' }] },
     { featureType: 'water', elementType: 'geometry', stylers: [{ color: c.water }] }, { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: c.wtext }] }, { featureType: 'water', elementType: 'labels.text.stroke', stylers: [{ visibility: 'off' }] }];
-  const LIGHT = { city: '#c3c9d1', land: '#f3f4f6', text: '#8a93a0', park: '#e1f0de', road: '#ffffff', high: '#e3e7ed', water: '#cbe1f6', wtext: '#8fb0cf' };
-  const DARK = { city: '#46505b', land: '#1d2126', text: '#8b95a1', park: '#1f2e27', road: '#2c323a', high: '#39414b', water: '#14283c', wtext: '#5c7f9f' };
+  const LIGHT = { city: '#59616b', land: '#f5f6f7', text: '#6f7782', green: '#daf3e2', park: '#c9ebd2', road: '#dfe3ec', high: '#b3bedb', water: '#a5d9ee', wtext: '#4f8fae' };
+  const DARK = { city: '#8b95a1', green: '#1c2723', land: '#1d2126', text: '#8b95a1', park: '#1f2e27', road: '#2c323a', high: '#39414b', water: '#14283c', wtext: '#5c7f9f' };
   const media = matchMedia('(prefers-color-scheme: dark)'), dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : media.matches; };
   const styles = () => look(dark() ? DARK : LIGHT, !!host);
   media.addEventListener('change', () => { if (map) { map.setOptions({ styles: styles(), backgroundColor: dark() ? DARK.land : LIGHT.land }); paint(); } });
@@ -172,7 +172,7 @@
           onRemove() { this.el.remove(); }
           draw() { drawPins(this); }
         })();
-        layer.setMap(map); map.addListener('click', e => host ? host.take(e.latLng) : full || expand());
+        layer.setMap(map); map.addListener('click', e => host ? host.take(e.latLng) : full || Plan.turn(true));
       }
       state = 'ready'; fitted = ''; paint(); P && P.c.clientWidth && grab(P);
     } catch { fail('failed'); }
@@ -185,7 +185,7 @@
     W = H = full ? 48 : 34;
     const ps = shown.map(p => { const q = px(p); return { x: q.x, y: q.y, tag: p.guess }; });
     const btn = [...tools.querySelectorAll('button')].map(b => [ox + b.offsetLeft - 2, ox + b.offsetLeft + b.offsetWidth + 2, oy + b.offsetTop - 2, oy + b.offsetTop + b.offsetHeight + 2]);
-    const o = spread(ps, full ? { l: ox + 4, r: ox + cw - 4, t: oy + 76, b: oy + ch - 96 } : { l: ox + 2, r: ox + cw - 2, t: oy + 2, b: oy + ch - 24 }, full ? [] : btn);
+    const o = spread(ps, full ? { l: ox + 4, r: ox + cw - 4, t: oy + 4, b: oy + ch - 24 } : { l: ox + 2, r: ox + cw - 2, t: oy + 2, b: oy + ch - 24 }, btn);
     l.el.replaceChildren(...shown.flatMap((p, i) => {
       const a = ps[i], b = o[i], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy), at = (x, y) => `left:${x}px;top:${y}px`;
       const btn = h('button', { class: 'pin' + (p.guess ? ' guess' : '') + (p.e.id === focus ? ' on' : ''), 'data-id': p.e.id, 'data-k': p.e.kind, 'aria-label': `${p.no}번 ${p.e.time} ${p.e.kind} ${p.e.name}${p.guess ? ' 임시 위치' : ''}`, style: at(b.x, b.y) + `;width:${W}px;height:${H}px`,
@@ -197,7 +197,7 @@
   function fit(l) {
     const b = new google.maps.LatLngBounds(), PAD = .0015, v = Math.min(150, canvas.clientHeight * .3);   // 너무 가까이 당겨지지 않게 둘레를 조금 둬요
     l.forEach(p => { b.extend({ lat: p.lat + PAD, lng: p.lng + PAD }); b.extend({ lat: p.lat - PAD, lng: p.lng - PAD }); });
-    const [x, t, u] = !full ? [32, 26, 44] : whole && l.length > 4 ? [90, v, v] : [48, 110, 130];
+    const [x, t, u] = full ? whole && l.length > 4 ? [90, v, v] : [48, 60, 90] : [32, 26, 44];
     map.fitBounds(b, { top: t, bottom: u, left: x, right: x });
   }
   /* 비행기나 도시 간 기차로 가는 구간은 선을 긋지 않아요 */
@@ -218,26 +218,24 @@
     if (state !== 'ready' || !canvas.clientWidth) return;
     const { on } = points(app, day), city = center(on), far = on.length - city.length;
     shown = on; lines.forEach(x => x.setMap(null));
-    const dot = { icon: { path: 'M 0,-1 0,1', strokeOpacity: .8, strokeColor: css('--route'), strokeWeight: 1.5, scale: 2 }, offset: '0', repeat: '8px' };
+    const dot = { icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: css('--route'), strokeWeight: 3, scale: 2 }, offset: '0', repeat: '11px' };
     lines = routes(app, day, on).map(l => new google.maps.Polyline({ map, path: l.map(p => ({ lat: p.lat, lng: p.lng })), strokeOpacity: 0, clickable: false, icons: [dot] }));
     const b = (t, f, c) => h('button', { class: c || '', onclick: f }, t), all = c => far > 0 && b(whole ? '시내만 보기' : '전체 보기', () => { whole = !whole; paint(); }, c);
-    tools.replaceChildren(...(full ? [h('div', { class: 'row' }, b('닫기', () => history.back()), all()), h('div', { class: 'row low' }, h('span'), b('내 위치', locateMe))]
-      : [all('all'), h('button', { class: 'grow2', 'aria-label': '지도 크게 보기', onclick: expand }, icon('expand', 22))]).filter(Boolean));
+    tools.replaceChildren(...[all('all'), full && b('내 위치', locateMe, 'mine')].filter(Boolean));
     layer.draw();
-    const k = [day, whole, full, on.map(p => p.lat + ',' + p.lng)].join('|'); if (k !== fitted && on.length) { fitted = k; fit(whole ? on : city); }
+    const k = [day, whole, on.map(p => p.lat + ',' + p.lng)].join('|'); if (k !== fitted && on.length && !(fitted === 'pan' && k === last)) { fitted = last = k; fit(whole ? on : city); }
   }
-  /* 지도를 누르면 전체 화면으로. 휴대폰 뒤로 가기로도 닫혀요 */
-  function setFull(x) { full = x; me = null; document.body.classList.toggle('mapfull', x); map && map.setOptions({ gestureHandling: x ? 'greedy' : 'none' }); shift(); fitted = ''; paint(); }
-  function expand() { if (full || state !== 'ready') return; history.pushState({ full: 1 }, ''); setFull(true); }
+  /* 목록을 내리면 지도를 크게 보고 움직일 수 있어요. 휴대폰 뒤로 가기로도 돌아와요 */
+  function setFull(x) { full = x; me = null; map && map.setOptions({ gestureHandling: x ? 'greedy' : 'none' }); if (!x) fitted = ''; Plan.lowered(x); setTimeout(paint, 300); }
+  function expand() { if (full) return; history.pushState({ full: 1 }, ''); setFull(true); }
   addEventListener('popstate', e => { if (full && !(e.state && e.state.full)) setFull(false); });
-  const shift = () => { note.style.transform = full ? '' : `translateY(${cut / 2}px)`; };
-  /* 줄어든 지도에서는 지금 보는 일정의 핀을 보이는 부분 가운데로 */
-  function follow() {
-    if (state !== 'ready' || full || host) return; const p = shown.find(p => p.e.id === focus);
-    if (cut > 60 && p) {
-      const y = Math.log(Math.tan(Math.PI / 4 + p.lat * R / 2)) + cut / 2 * 2 * Math.PI / (256 * 2 ** map.getZoom());
-      map.panTo({ lat: (2 * Math.atan(Math.exp(y)) - Math.PI / 2) / R, lng: p.lng }); fitted = 'pan';
-    } else if (cut < 20 && fitted === 'pan') { fitted = ''; paint(); }
+  let rt = 0; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { if (state === 'ready' && !host && canvas.clientWidth) { paint(); layer.draw(); } }, 120); }).observe(box);
+  /* 목록을 보다가 지금 일정의 핀이 지도 밖에 있으면 그 핀으로 옮겨요 */
+  function follow(on) {
+    if (state !== 'ready' || full || host) return; const p = shown.find(p => p.e.id === focus), q = p && box.querySelector(`.pin[data-id="${focus}"]`); if (!q) return;
+    const a = q.getBoundingClientRect(), b = box.getBoundingClientRect(), city = center(shown).includes(p);
+    if (!on || city) { if (fitted === 'pan') { fitted = ''; paint(); } }
+    else if (fitted !== 'pan' ? a.left < b.left || a.right > b.right || a.top < b.top || a.bottom > b.bottom : panned !== focus) { map.panTo({ lat: p.lat, lng: p.lng }); fitted = 'pan'; panned = focus; }
   }
   function locateMe() {
     if (!navigator.geolocation) return toast('이 기기에서는 위치를 알 수 없어요');
@@ -269,8 +267,8 @@
     /* url: 길찾기, route: 바로 앞 일정에서 출발하는 길찾기 */
     info(a, e) { const p = points(a, e.day).on.find(p => p.e.id === e.id); return { no: p && p.no, guess: p && p.guess, url: dirUrl(a, e), route: dirUrl(a, { ...e, stale: true }, a.trip.events[e.prev]) }; },
     sync(a, d) { app = a; if (d !== day) { day = d; whole = false; } paint(); },
-    focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.id === id)); follow(); },
-    shrink(c) { if (c === cut) return; cut = c; shift(); follow(); },
+    focus(id) { focus = id; box.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.id === id)); },
+    follow, expand,
     leave() { if (full) history.back(); me = null; },
   };
 })();

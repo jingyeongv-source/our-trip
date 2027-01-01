@@ -12,9 +12,12 @@
     배: [['b', 'M4 45c4-4 8-4 12 0s8 4 12 0 8-4 12 0 8 4 12 0v11H4z'], ['a', 'M10 31h36l-6 12c-4-2-7-2-11 1-5-4-9-4-13-1zM17 20h20v9H17zM25 12h5v7h-5z'], ['w', 'M21 23h4v3h-4zM29 23h4v3h-4z']],
   };
   const which = e => e.kind !== '이동' ? e.kind : /✈|비행기/.test(e.name) ? '비행기' : /기차/.test(e.name) ? '기차' : /페리|배로/.test(e.name) ? '배' : '이동';
-  function view(app, e) {
+  function photo(app, e) {
     const src = app.store.live.photo && app.store.live.photo[e.id];
-    if (typeof src === 'string' && /^data:image\/(jpeg|webp|png);base64,/.test(src)) return h('span', { class: 'art' }, h('img', { src, alt: '' }));
+    return typeof src === 'string' && /^data:image\/(jpeg|webp|png);base64,/.test(src) ? h('span', { class: 'art' }, h('img', { src, alt: '' })) : null;
+  }
+  function view(app, e) {
+    const p = photo(app, e); if (p) return p;
     const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 56 56'); s.setAttribute('aria-hidden', 'true');
     for (const [c, d, line] of PIC[which(e)] || PIC.이동) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', (line ? 's' : 'f') + c); s.append(p); }
     return h('span', { class: 'art' }, s);
@@ -31,5 +34,5 @@
     });
     f.click();
   }
-  window.Art = { view, pick };
+  window.Art = { view, photo, pick };
 })();

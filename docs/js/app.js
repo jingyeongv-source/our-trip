@@ -13,7 +13,7 @@
   const VIEW = { today: () => Today(app, now()), plan: () => Plan.view(app), book: () => Book(app, now()), money: () => Money(app, now()), more: () => More(app, now()) };
 
   function go(id) {
-    if (id === tab) return scrollTo({ top: 0, behavior: 'smooth' });
+    if (id === tab) return tab === 'plan' ? Plan.top() : scrollTo({ top: 0, behavior: 'smooth' });
     tab = id; ENTER[id] && ENTER[id](); draw(); scrollTo(0, 0);
     main.classList.remove('enter'); main.offsetHeight; main.classList.add('enter'); setTimeout(() => main.classList.remove('enter'), 300);
   }
@@ -37,7 +37,9 @@
     document.body.classList.toggle('blue', tab === 'plan');
     const out = [off, ...VIEW[tab]()].filter(Boolean);
     // 지도가 깜빡이지 않게, 같은 화면이면 그대로 둬요
-    if (out.length !== main.children.length || out.some((x, i) => x !== main.children[i])) main.replaceChildren(...out);
+    const root = out[out.length - 1];
+    if (tab === 'plan' && root === main.lastChild) { while (main.firstChild !== root) main.firstChild.remove(); main.prepend(...out.slice(0, -1)); }
+    else if (out.length !== main.children.length || out.some((x, i) => x !== main.children[i])) main.replaceChildren(...out);
     if (tab !== 'plan') Plan.leave();
   }
   // 잠깐 끊긴 건 알리지 않아요

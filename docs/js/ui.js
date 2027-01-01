@@ -109,7 +109,7 @@
     input.focus({ preventScroll: true });
   }
   function choose(o) {
-    sheet(o.title, () => [[head(o.title, o.hint), h('div', { class: 'choices' }, o.options.map(x => h('button', { onclick: () => o.pick(x.value) }, x.icon && icon(x.icon, 22), h('span', { class: 'grow' }, x.label), x.on && h('small', null, '지금'))))], null]);
+    sheet(o.title, () => [[head(o.title, o.hint), h('div', { class: 'choices' }, o.options.map(x => h('button', { onclick: () => o.pick(x.value) }, x.icon && icon(x.icon, 22), h('span', { class: 'grow' }, x.label, x.sub && h('small', null, x.sub)), x.on && h('small', null, '지금'))))], null]);
   }
   /* 큰 숫자 글자판 */
   function keypad(o) {

@@ -160,12 +160,34 @@
     });
     const rates = { ...trip.rates, ...(live.rates || {}) };   // 직접 적은 2인 요금도 예상 교통비에 넣어요
     for (const x of Object.values(events)) if (x.ride && x.ride.amt) moves.push({ day: x.day, pick: x.ride.mode, won: Math.round(x.ride.amt * (+rates[x.ride.cur] || 0)) });
+    /* 예상 비용 목록. key로 경비와 이어요. won이 null이면 금액을 모르는 예약이에요 */
+    const plans = [], evs = Object.entries(trip.events), todos = over(trip.todos, live.todo), B = trip.rates || {};
+    const scale = (w, n) => { if (!(+n > 0)) return w; const c = Math.abs(w / n - B.CZK) < Math.abs(w / n - B.EUR) ? 'CZK' : 'EUR', k = (+rates[c] || 0) / (+B[c] || 1); return k === 1 ? w : Math.round(w * k); };   // 환율을 고치면 예상 비용도 같이 바뀌어요
+    for (const f of trip.food) if (f.rank === '1순위' && f.won) {
+      const r = evs.find(([, e]) => e.day === f.day && e.name === f.name), x = r ? events[r[0]] : f; if (!x || x.swap) continue;
+      plans.push({ key: '식비:' + (r ? r[0] : f.day + f.name), ev: r && r[0], cat: '식비', day: x.day, min: x.min || 0, name: x.name, won: scale(f.won, f.price) });
+    }
+    const way = {};
+    for (const m of trip.moves) { const r = evs.find(([, e]) => e.day === m.day && e.map && e.map === m.map) || evs.find(([, e]) => e.day === m.day && e.time === m.time); if (r && +m.won) way[r[0]] = { won: (way[r[0]] || { won: 0 }).won + scale(+m.won, m.fare), pick: m.pick }; }
+    for (const [id, x] of Object.entries(events)) {
+      const w = !x.swap && way[id], ride = x.ride, fee = ride && ride.amt ? Math.round(ride.amt * (+rates[ride.cur] || 0)) : 0, put = (key, name, won) => won && plans.push({ key: '교통:' + key, ev: id, cat: '교통', day: x.day, min: x.min, name, won });
+      // 표를 사는 기차는 표 값과 역까지 가는 비용이 따로예요. 가는 법만 바꿔도 표 값은 남아요
+      if (w && x.todo && (todos[x.todo] || {}).kind === '기차') { const own = fee && ride.mode === '기차'; put(x.todo, todos[x.todo].name, own ? fee : w.won); if (fee && !own) put(id, `${x.name} · ${ride.mode}`, fee); }
+      else put(id, `${x.name} · ${ride ? ride.mode : w ? w.pick : ''}`, ride ? fee : w ? w.won : 0);
+    }
+    for (const [id, t] of Object.entries(todos)) {
+      const cat = { 항공: '항공', 숙소: '숙소', 입장권: '입장권', 기차: '교통' }[t.kind]; if (!cat) continue;
+      const mine = Object.entries(events).filter(([, e]) => e.todo === id && !e.swap), had = evs.some(([, e]) => e.todo === id); if (had && !mine.length && t.status !== '완료') continue;
+      const p = plans.find(p => p.cat === cat && mine.some(([k]) => k === p.ev)); if (p && cat === '교통') continue;
+      plans.push({ key: cat + ':' + id, cat, day: mine.length ? mine[0][1].day : t.day, min: mine.length ? mine[0][1].min : 0, name: t.name, won: null });
+    }
+    plans.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.min - b.min);
     const days = over(trip.days, live.day), check = {};
     for (const [id, e] of Object.entries(trip.events)) { const x = events[id]; if ((!x || x.mod.day || x.mod.time || x.swap) && related(trip.days[e.day].must, e) && !((live.day || {})[e.day] || {}).must) check[e.day] = true; }
     for (const d of Object.keys(days)) days[d].must0 = trip.days[d].must;
     const spend = Object.entries(live.spend || {}).filter(([, s]) => s && s.day && s.amt).map(([id, s]) => ({ id, ...s }))
       .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.ts || 0) - (a.ts || 0));
-    return { ...trip, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos: over(trip.todos, live.todo), stays, sos: over(trip.sos, live.sos), rates };
+    return { ...trip, plans, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos, stays, sos: over(trip.sos, live.sos), rates };
   }
   /* '꼭 지킬 시간'에 나오는 일정인지 */
   function related(must, e) {
@@ -183,14 +205,26 @@
   const toMin = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
   const won = (rates, s) => Math.round(s.amt * (+rates[s.cur] || 0));
   const sum = l => l.reduce((a, b) => a + b, 0);
-  /* 엑셀 '오늘' 시트와 같은 계산: 1순위 식당 + 추천 교통비 */
-  const expected = (trip, day) => sum(trip.food.filter(f => f.day === day && f.rank === '1순위').map(f => f.won || 0)) + sum(trip.moves.filter(m => m.day === day).map(m => +m.won || 0));
+  /* 총 예상 금액 = 낸 돈 + 아직 안 낸 예상 비용. 예상 비용과 이어진 경비가 있으면 그 예상은 빼요 */
+  const CATS = ['항공', '숙소', '교통', '입장권', '식비', '기타'], catOf = c => CATS.includes(c) ? c : '기타';
+  const planOf = (trip, s) => s.for && trip.plans.find(p => p.key === s.for && p.cat === catOf(s.cat));
+  function budget(trip) {
+    const paid = {}; for (const s of trip.spend) { const p = planOf(trip, s); if (p) paid[p.key] = (paid[p.key] || 0) + won(trip.rates, s); }
+    const cats = CATS.map(cat => {
+      const spends = trip.spend.filter(s => catOf(s.cat) === cat), open = trip.plans.filter(p => p.cat === cat && paid[p.key] == null), p = sum(spends.map(s => won(trip.rates, s))), rest = sum(open.map(x => x.won || 0));
+      return { cat, paid: p, rest, total: p + rest, spends, open, unknown: open.filter(x => x.won == null).length, none: !spends.length && !open.some(x => x.won != null) };
+    });
+    const out = cats.filter(c => c.cat !== '기타').map(c => c.none ? c.cat : c.unknown ? `안 적은 ${c.cat}` : '').filter(Boolean);
+    return { cats, paidOf: paid, paid: sum(cats.map(c => c.paid)), rest: sum(cats.map(c => c.rest)), total: sum(cats.map(c => c.total)), out };
+  }
+  /* 그날의 예상 비용. 다른 날 미리 낸 것은 빼요 */
+  const expected = (trip, day) => trip.plans ? sum(trip.plans.filter(p => p.day === day && /식비|교통/.test(p.cat) && !trip.spend.some(s => s.day !== day && planOf(trip, s) === p)).map(p => p.won || 0)) : sum(trip.food.filter(f => f.day === day && f.rank === '1순위').map(f => f.won || 0)) + sum(trip.moves.filter(m => m.day === day).map(m => +m.won || 0));
   const dueDate = t => md(t.due) + (t.basis === '예매 시작' ? '에 예매가 열려요' : '까지');
   const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
   const longDate = d => +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일 ' + WD[new Date(d + 'T00:00:00Z').getUTCDay()] + '요일';
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

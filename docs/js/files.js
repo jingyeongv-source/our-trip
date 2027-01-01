@@ -40,7 +40,8 @@
     }
     redraw(o); run(app); const ask = document.querySelector('.scrim.on .fileask'); ask && ask.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
-  const SHARE = { none: '상대방 이메일이 아직 등록되지 않아서 상대방은 이 파일을 못 봐요', fail: '상대방에게 공유하지 못했어요. 상대방은 이 파일을 못 봐요' };
+  /* share 표시: none은 상대방 이메일이 없을 때 올린 것(조용히 기다려요), fail은 공유하다 실패한 것, 없으면 공유한 것 */
+  const FAIL = '공유가 안 됐어요';
   async function give(app, fid) {
     const to = mateMail(app); if (!to) return 'none';
     try { await Drive.share(fid, to); return ''; } catch (e) { if (e.kind === 'auth') throw e; return 'fail'; }
@@ -54,12 +55,13 @@
         try {
           if (!j.up) { await Drive.upload(j, p => { j.pct = p; document.querySelectorAll(`[data-job="${j.id}"]`).forEach(x => { x.textContent = `올리고 있어요 ${p}%`; }); }); j.up = true; }
           const bad = await give(app, j.fid).catch(() => 'fail'); if ((app.store.user || {}).uid !== j.uid) break;
-          jobs.splice(jobs.indexOf(j), 1); note[j.o] = bad ? '' : '다 올렸어요. 상대방도 볼 수 있어요';
+          jobs.splice(jobs.indexOf(j), 1); note[j.o] = bad === 'fail' ? '' : bad ? '다 올렸어요' : '다 올렸어요. 상대방도 볼 수 있어요';
           put(app, j.o, j.id, { name: j.name, url: Drive.url(j.fid), by: app.me || null, at: Date.now(), up: true, ...(bad ? { share: bad } : {}) });
-          if (!seen(j.o)) toast(bad ? `올렸어요. 하지만 ${SHARE[bad]}` : `'${j.name}' 파일을 올렸어요`);
+          if (!seen(j.o)) toast(bad === 'fail' ? `'${j.name}' 파일은 올렸지만 ${FAIL}` : `'${j.name}' 파일을 올렸어요`);
         } catch (e) { j.state = e.kind === 'auth' ? 'wait' : 'bad'; j.say = e.say || '올리지 못했어요'; redraw(j.o); if (!seen(j.o)) toast(`'${j.name}' 파일을 올리지 못했어요. ${j.say}`); if (e.kind === 'auth') break; }
       }
     } finally { running = false; }
+    sync(app);
   }
   /* 버튼을 누른 그 순간에 허락 창을 띄워요 */
   const allowed = (app, o, next) => Drive.allow().then(next, e => { note[o] = e.say; redraw(o); });
@@ -74,8 +76,29 @@
   }
   const reshare = (app, o, f) => allowed(app, o, async () => {
     note[o] = '공유하고 있어요'; redraw(o); let bad; try { bad = await give(app, Drive.idOf(f.url)); } catch (e) { note[o] = e.say; return redraw(o); }
-    const cur = now(app, o).find(x => x.id === f.id); if (!cur) return; note[o] = bad ? SHARE[bad] : '이제 상대방도 볼 수 있어요'; const r = rec(cur); delete r.share; put(app, o, f.id, bad ? { ...r, share: bad } : r);
+    sync(app); const cur = now(app, o).find(x => x.id === f.id); if (!cur) return; note[o] = bad ? '' : '이제 상대방도 볼 수 있어요'; const r = rec(cur); delete r.share; put(app, o, f.id, bad ? { ...r, share: bad } : r);
   });
+
+  /* 상대방 이메일이 등록되기 전에 내가 올린 파일. 이메일이 생기면 모두 그 사람에게만 공유해요.
+     구글 허락이 살아 있으면 바로 하고, 아니면 버튼을 눌러줄 때까지 기다려요 */
+  let syncing = false, asked = false;
+  const late = app => !app.me || !mateMail(app) ? [] : Object.entries(app.store.live.files || {}).flatMap(([o, l]) => Object.entries(l || {}).filter(([, f]) => f && f.up && f.by === app.me && f.share === 'none').map(([id, f]) => ({ o, id, fid: Drive.idOf(f.url) })));
+  async function sync(app) {
+    if (syncing || app.store.state !== 'ready' || !app.store.online || !app.trip) return; const l = late(app); if (!l.length) return;
+    if (!Drive.ready()) { if (!asked && app.store.online) { asked = true; toast(`예약 파일 ${l.length}개를 상대방에게 공유할까요?`, '공유하기', () => shareAll(app)); } return; }
+    syncing = true; const me = app.store.user.uid; let bad = 0, n = 0;
+    try {
+      for (const x of l) {
+        let r; try { r = await give(app, x.fid); } catch { break; }   // 허락 시간이 지나면 멈추고 다시 물어봐요
+        if (r === 'none' || (app.store.user || {}).uid !== me) break;
+        const cur = ((app.store.live.files || {})[x.o] || {})[x.id]; if (!cur) continue; const v = { ...cur }; delete v.share; if (r) { v.share = r; bad++; } else n++;
+        put(app, x.o, x.id, v);
+      }
+    } finally { syncing = false; }
+    app.draw(); [...new Set(l.map(x => x.o))].forEach(redraw); if (n || bad) toast(bad ? `파일 ${bad}개는 ${FAIL}` : `파일 ${n}개를 상대방에게 공유했어요`);
+  }
+  const shareAll = app => Drive.allow().then(() => sync(app), e => toast(e.say, '다시 하기', () => shareAll(app)));
+  const lateAsk = (app, o) => { const l = Drive.ready() ? [] : late(app); return l.length > 0 && (!o || l.some(x => x.o === o)) && h('div', { class: 'fileask' }, h('p', null, `전에 올린 파일 ${l.length}개를 상대방에게 공유하려면 구글 허락이 필요해요`), h('button', { class: 'pickfile', type: 'button', onclick: () => shareAll(app) }, '상대방에게 공유하기')); };
 
   /* 링크로 넣는 칸과 이름 고치는 칸 */
   const input = (label, v, max, more) => h('input', { type: 'text', value: v, maxlength: max, autocomplete: 'off', 'aria-label': label, placeholder: label, ...more });
@@ -98,18 +121,22 @@
   function box(app, o) {
     const el = h('div', { class: 'filebox', 'data-o': o }), act = (t, f, c) => h('button', { class: 'textlink' + (c || ''), type: 'button', onclick: f }, t);
     const item = f => { const F = form(o).name; return F && F.id === f.id ? F.el : h('div', { class: 'filerow' },
-      h('div', { class: 'filetop' }, icon('book', 22), h('b', { class: 'grow' }, f.name), h('a', { class: 'soft see', href: f.url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': f.name + ' 보기' }, '보기')),
-      f.share && h('p', { class: 'note', role: 'alert' }, SHARE[f.share] || SHARE.fail),
-      h('div', { class: 'fileacts' }, f.share && (!f.by || f.by === app.me) && mateMail(app) && act('다시 공유하기', () => reshare(app, o, f)), act('이름 고치기', () => { const N = form(o).name = nameForm(app, o, f); redraw(o); N.name.focus(); }), act('삭제', () => remove(app, o, f)))); };
-    const job = j => h('div', { class: 'filerow' }, h('div', { class: 'filetop' }, icon('book', 22), h('b', { class: 'grow' }, j.name)),
-      h('p', { class: j.state === 'up' || j.state === 'wait' && !j.say ? 'dim' : 'note', role: 'status', 'data-job': j.state === 'up' && !j.up && j.id }, j.state === 'up' ? (j.up ? '상대방에게 공유하고 있어요' : `올리고 있어요 ${j.pct}%`) : j.say || (Drive.ready() ? '차례를 기다리고 있어요' : '아직 올리지 않았어요')),
+      h('div', { class: 'filetop' }, h('b', { class: 'grow', title: f.name }, f.name), h('a', { class: 'see', href: f.url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': f.name + ' 보기' }, '보기'),
+        h('button', { class: 'dots', type: 'button', 'aria-label': f.name + ' 더보기', 'aria-haspopup': 'menu', 'aria-expanded': String(form(o).menu === f.id), onclick: () => { const F = form(o); F.menu = F.menu === f.id ? null : f.id; redraw(o); const m = el.querySelector('.filemenu'); if (m) { m.scrollIntoView({ block: 'nearest' }); m.firstChild.focus({ preventScroll: true }); } } }, '⋮'),
+        form(o).menu === f.id && h('div', { class: 'filemenu', role: 'menu' }, pop('이름 고치기', () => { const N = form(o).name = nameForm(app, o, f); redraw(o); N.name.focus(); }), pop('삭제', () => { redraw(o); remove(app, o, f); }))),
+      f.share === 'fail' && (!f.by || f.by === app.me) && mateMail(app) && h('p', { class: 'note sharebad', role: 'alert' }, FAIL + '. ', act('다시 하기', () => reshare(app, o, f)))); };
+    /* ⋮ 메뉴. 다른 곳을 누르거나 Esc를 누르면 닫혀요 */
+    const pop = (t, f) => h('button', { type: 'button', role: 'menuitem', onclick: () => { form(o).menu = null; f(); } }, t);
+    el.addEventListener('keydown', e => { if (e.key === 'Escape' && form(o).menu) { e.stopPropagation(); const b = el.querySelector('.dots[aria-expanded=true]'), i = [...el.querySelectorAll('.dots')].indexOf(b); form(o).menu = null; redraw(o); el.querySelectorAll('.dots')[i].focus(); } });
+    const job = j => h('div', { class: 'filerow' }, h('div', { class: 'filetop' }, h('b', { class: 'grow' }, j.name)),
+      h('p', { class: j.state === 'up' || j.state === 'wait' && !j.say ? 'dim' : 'note', role: 'status', 'data-job': j.state === 'up' && !j.up && j.id }, j.state === 'up' ? (j.up ? (mateMail(app) ? '상대방에게 공유하고 있어요' : '거의 다 됐어요') : `올리고 있어요 ${j.pct}%`) : j.say || (Drive.ready() ? '차례를 기다리고 있어요' : '아직 올리지 않았어요')),
       j.state !== 'up' && h('div', { class: 'fileacts' }, j.state === 'bad' && act('다시 하기', () => { j.state = 'wait'; j.say = ''; redraw(o); Drive.ready() ? run(app) : allowed(app, o, () => run(app)); }, ' again'), act('빼기', () => { jobs.splice(jobs.indexOf(j), 1); redraw(o); })));
     el.draw = () => {
       const keep = document.activeElement, mine = jobs.filter(j => j.o === o && j.uid === (app.store.user || {}).uid), ask = mine.some(j => j.state === 'wait') && !Drive.ready(), F = form(o);
-      el.replaceChildren(...[ask && h('div', { class: 'fileask' }, h('p', null, '구글 드라이브에 올리려면 허락이 필요해요. 이 앱이 올린 파일만 볼 수 있어요'), h('button', { class: 'btn', type: 'button', onclick: () => { note[o] = ''; allowed(app, o, () => { redraw(o); run(app); }); } }, '구글에서 허락하고 올리기')), now(app, o).map(item), mine.map(job), 
+      el.replaceChildren(...[ask && h('div', { class: 'fileask' }, h('p', null, '구글 드라이브에 올리려면 허락이 필요해요. 이 앱이 올린 파일만 볼 수 있어요'), h('button', { class: 'pickfile', type: 'button', onclick: () => { note[o] = ''; allowed(app, o, () => { redraw(o); run(app); }); } }, '구글에서 허락하고 올리기')), lateAsk(app, o), now(app, o).map(item), mine.map(job), 
         note[o] && h('p', { class: 'filenote', role: 'status' }, note[o]),
-        h('button', { class: ask ? 'soft wide' : 'btn up', type: 'button', onclick: () => { note[o] = ''; pick(app, o); } }, '사진·파일 넣기'),
-        F.link ? F.link.el : h('button', { class: 'textlink small', type: 'button', onclick: () => { F.link = linkForm(app, o); redraw(o); F.link.name.focus(); } }, '링크로 넣기')].flat().filter(Boolean));
+        h('button', { class: 'pickfile', type: 'button', onclick: () => { note[o] = ''; pick(app, o); } }, '사진·파일 넣기'),
+        F.link ? F.link.el : h('button', { class: 'small', type: 'button', onclick: () => { F.link = linkForm(app, o); redraw(o); F.link.name.focus(); } }, '링크로 넣기')].flat().filter(Boolean));
       if (keep && keep !== document.activeElement && el.contains(keep)) keep.focus({ preventScroll: true });
     };
     const keep = document.activeElement; el.draw();   // 상대방이 고쳐서 창을 다시 그려도 적던 칸을 이어서 써요
@@ -145,9 +172,11 @@
     const gone = t.removed.filter(e => e.files).map(e => ({ l: e.files, name: `${L.md(e.day)} ${e.name}` }));
     const part = (title, rs, cls) => rs.length > 0 && h('section', { class: 'acity' + (cls || '') }, h('h2', { class: 'label' }, title), h('div', { class: 'group gather' }, rs.map(r => h('div', null, r.go ? h('button', { class: 'at', onclick: r.go }, h('span', { class: 'grow' }, r.name), icon('right')) : h('p', { class: 'at' }, r.name), list(r.l)))));
     const out = [part('오늘 쓸 파일', rows.filter(r => r.d === today), ' todayfiles'), ...ds.filter(d => d !== today).map(d => part(head(d), rows.filter(r => r.d === d))), part('뺀 일정', gone)].filter(Boolean);
+    const la = lateAsk(app); if (la) out.unshift(h('section', null, la));
     return out.length ? out : [h('p', { class: 'rest nospot' }, '아직 넣은 파일이 없어요. 일정을 눌러 사진이나 파일을 넣어주세요')];
   }
+  document.addEventListener('click', e => { if (!e.target.closest || e.target.closest('.filemenu, .dots')) return; for (const [o, F] of Object.entries(forms)) if (F.menu) { F.menu = null; redraw(o); } });
   const busy = () => running;
   addEventListener('beforeunload', e => { if (busy()) e.preventDefault(); });
-  window.Files = { button, editor, row, innRow, all, busy, HELP };
+  window.Files = { button, editor, row, innRow, all, busy, sync, HELP };
 })();

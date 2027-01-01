@@ -53,7 +53,7 @@
   }
   let rj; S.onReject = () => { clearTimeout(rj); rj = setTimeout(() => toast('저장하지 못했어요. 이 계정에 저장 권한이 없어요'), 100); }; S.onFull = () => toast('휴대폰 저장 공간이 부족해요');
   document.body.append(main, nav);
-  S.subscribe(() => { net(); draw(); UI.refresh(); });
+  S.subscribe(() => { net(); draw(); UI.refresh(); Files.sync(app); });
   addEventListener('offline', () => { window.BACKEND && BACKEND.sleep(); draw(); }); addEventListener('online', () => { window.BACKEND && BACKEND.wake(); draw(); });
   if (window.BACKEND) S.start(window.BACKEND); else { S.state = 'setup'; draw(); }
 

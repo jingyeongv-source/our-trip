@@ -189,7 +189,10 @@
     for (const d of Object.keys(days)) days[d].must0 = trip.days[d].must;
     const spend = Object.entries(live.spend || {}).filter(([, s]) => s && s.day && s.amt).map(([id, s]) => ({ id, ...s }))
       .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.ts || 0) - (a.ts || 0));
-    return { ...trip, plans, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos, stays, sos: over(trip.sos, live.sos), rates };
+    // 꼭 하기와 주의. 메모와 따로 저장하고, 다른 장소로 바꾼 일정에는 예전 장소 것을 보여주지 않아요
+    for (const [id, x] of Object.entries(events)) { const t = (live.tips || {})[id]; if (t && (t.todo || t.care) && !(x.swap && t.of !== x.name)) x.tip = { todo: t.todo || '', care: t.care || '', did: (live.did || {})[id] || null }; }
+    const members = Object.fromEntries(Object.entries(trip.members || {}).map(([k, m]) => [k, { ...m, name: (live.names || {})[k] || m.name }]));
+    return { ...trip, members, plans, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos, stays, sos: over(trip.sos, live.sos), rates };
   }
   /* '꼭 지킬 시간'에 나오는 일정인지 */
   function related(must, e) {
@@ -208,6 +211,8 @@
   const won = (rates, s) => Math.round(s.amt * (+rates[s.cur] || 0));
   const sum = l => l.reduce((a, b) => a + b, 0);
   /* 총 예상 금액 = 낸 돈 + 아직 안 낸 예상 비용. 예상 비용과 이어진 경비가 있으면 그 예상은 빼요 */
+  /* 같이 가는 사람 이름에 '이/가'를 붙여요 */
+  const mate = (trip, me) => { const r = Object.entries((trip || {}).members || {}).find(([k]) => k !== me), n = me && r && r[1].name || '상대방', c = n.charCodeAt(n.length - 1) - 0xAC00; return n + (c >= 0 && c < 11172 && c % 28 ? '이' : '가'); };
   const estKey = k => k.replace(/[.#$\[\]/]/g, ' ');
   const CATS = ['항공', '숙소', '교통', '입장권', '식비', '기타'], catOf = c => CATS.includes(c) ? c : '기타';
   const planOf = (trip, s) => s.for && trip.plans.find(p => p.key === s.for && p.cat === catOf(s.cat));
@@ -228,6 +233,6 @@
   const place = d => d.title.replace(/^\S+\s*\(.\)\s*/, '');
   /* 카드에 보여줄 숙소 이름. 제목이 이미 숙소 이름이면 비워요 */
   const innName = (trip, e) => { const s = e.inn && trip.stays[e.inn]; if (!s) return ''; const n = s.label || s.name; return e.leave ? n + '에서 출발' : e.name.startsWith(n) ? '' : n; };
-  root.Logic = { estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
+  root.Logic = { mate, estKey, budget, planOf, catOf, innName, eventsOf, startOf, mealName, what, leftText, phase, nextEvent, urgent, dueText, md, longDate, place, isClock, instant, merge, related, clash, BOOKED, won, sum, expected, dueDate, dateAt, EU, KR };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof window === 'undefined' ? globalThis : window);

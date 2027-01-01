@@ -23,6 +23,18 @@
     return to && 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(to);
   }
 
+  /* 꼭 하기(체크 칸)와 주의 */
+  function must(app, id) {
+    const p = app.trip.events[id].tip, who = (app.trip.members[p.did] || {}).name;
+    return h('button', { class: 'musthave', role: 'checkbox', 'aria-checked': String(!!p.did), onclick: () => app.set('did/' + id, p.did ? null : app.me || 'm1') }, h('span', { class: 'check' + (p.did ? ' on' : '') }, h('i', null, icon('check', 18))), h('span', { class: 'grow' }, para(p.todo), p.did && h('small', null, `했어요${who ? ' · ' + who : ''}`)));
+  }
+  function tips(app, id) {
+    const e = app.trip.events[id], p = e.tip || {}; if (!e.tip && e.kind !== '관광') return null;
+    const fix = (k, name) => text(p[k] ? '고치기' : '적기', () => ask({ title: `${name}를 적어주세요`, hint: e.name, multi: true, current: () => ((app.trip.events[id] || {}).tip || {})[k] || '',
+      save: v => { if (v !== (p[k] || '')) app.store.setMany({ [`tips/${id}/${k}`]: v || null, [`tips/${id}/of`]: e.name, [`tips/${id}/by`]: app.me || null, [`tips/${id}/at`]: Date.now(), ...(k === 'todo' && !v ? { [`did/${id}`]: null } : {}) }); event(app, id); } }));
+    return [row('⭐ 꼭 하기', p.todo ? must(app, id) : h('p', { class: 'dim' }, none), fix('todo', '꼭 하기')), row('⚠️ 주의', p.care ? para(p.care) : h('p', { class: 'dim' }, none), fix('care', '주의'))];
+  }
+
   function event(app, id) {
     sheet('일정', () => {
       const t = app.trip, e = t.events[id]; if (!e) return null;
@@ -36,6 +48,7 @@
         h('p', { class: 'kind' }, icon(e.kind), (at.no ? at.no + '번 · ' : '') + e.time + ' · ' + (e.kind === '밥집' ? L.mealName(t, e) : e.kind)), h('h2', null, e.name),
         h('button', { class: 'packrow', role: 'checkbox', 'aria-checked': String(done), onclick: () => app.set('done/' + id, done ? null : true) }, h('span', { class: 'check' + (done ? ' on' : '') }, h('i', null, icon('check', 18))), h('b', null, '다녀왔어요')),
         h('dl', null,
+          tips(app, id), e.note && row(e.kind === '관광' ? '내 메모' : '메모', para(e.note)),
           e.inn && [row(e.leave ? '출발하는 숙소' : '숙소', h('p', { class: 'strong' }, t.stays[e.inn].label || t.stays[e.inn].name), innUrl(app, e.inn) && link(innUrl(app, e.inn), '숙소까지 길찾기', 'textlink')), inn(app, e.inn, () => event(app, id))],
           at.guess && row('임시 위치', h('p', null, '정확한 위치가 아니라 근처에 표시했어요')),
           e.rebook && row('예약', h('p', { class: 'strong' }, '예약도 바꿔야 해요'), todo && h('p', null, '처음 예약: ' + todo.name), text('예약도 바꿨어요', () => Edit.booked(app, id))),
@@ -43,7 +56,6 @@
           mv && (ways || mv.ticket) && row('다르게 가려면', ways && h('p', null, ways), mv.ticket && h('p', null, '표: ' + mv.ticket)),
           b && row('예약', h('p', null, b.text), b.s !== '완료' && e.open && !/예약 끝/.test(e.open) && para(todo && todo.due !== app.raw.todos[e.todo].due ? L.dueDate(todo) + ' 예약' : e.open), b.s !== '완료' && e.openUrl && link(e.openUrl, '예약 사이트 열기', 'textlink')),
           todo && row('예약번호', todo.code && h('p', { class: 'code' }, todo.code), text(todo.code ? '예약번호 고치기' : '예약번호 적기', () => code(app, e.todo, () => event(app, id)))),
-          e.note && row('메모', para(e.note)),
           e.alt && row('자리 없으면', h('p', { class: 'strong' }, e.alt), alt && h('p', null, `★${alt.rating} · ${alt.menu}`), alt && alt.hours && h('p', null, '영업시간 ' + alt.hours), e.altMap && link(e.altMap, '2순위 지도 열기', 'textlink')),
           food && food.hours && row('영업시간', h('p', null, food.hours)),
           e.bag && row('캐리어', h('p', null, e.bag.replace('🧳 ', ''))),
@@ -79,5 +91,5 @@
         : h('button', { class: 'btn', onclick: finish }, t.status === '확인 필요' ? '확인했어요' : '완료했어요')];
     }, { live: true });
   }
-  window.Detail = { inn, innUrl, event, todo, code, book, link, row, text, lines };
+  window.Detail = { must, inn, innUrl, event, todo, code, book, link, row, text, lines };
 })();

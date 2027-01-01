@@ -217,3 +217,8 @@ body.onmap { overflow: hidden; } body.onmap main { height: 100vh; height: 100dvh
 /* 둘이 합친 예상 금액 */
 .budget .box .total { font-size: 32px; font-weight: 700; } .budget .box > .total + .dim { border-top: 0; padding-top: 0; } .cost { scroll-margin-top: 16px; } .budget .box > .dim { margin-bottom: 8px; } .costs { margin-top: 12px; } .costs > button.cost, .cost > summary { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 64px; padding: 12px 12px 12px 16px; } .costs > * + * { border-top: 1px solid var(--line); }
 .cost .end { text-align: right; } .cost .end small { display: block; margin: 0; color: var(--dim); } .cost .num2 { display: block; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; } .cost ol { padding: 0 0 8px; } .cost li.nocost { padding: 12px 16px; } .cost li .end { flex: none; }
+
+/* 꼭 하기와 주의 */
+.card .grow { min-width: 0; } .card small.tip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); } .card small.tip.did { color: var(--dim); }
+.musthave { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 4px 0; text-align: left; } .musthave p { margin: 0; } .musthave small { color: var(--dim); } .musthave .check { width: 32px; } .sight .musthave { padding-bottom: 12px; }
+.sight .box > * + * { border-top: 0; } .sight .box .name { padding: 0; display: flex; align-items: center; width: 100%; min-height: 48px; text-align: left; font-size: 18px; }

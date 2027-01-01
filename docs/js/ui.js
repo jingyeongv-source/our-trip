@@ -92,6 +92,7 @@
   let closing = false;
   function close() { if (cur && !closing) { closing = true; history.back(); } }
   addEventListener('popstate', () => { closing = false; cur && cur.end(); });
+  const mate = () => window.App && App.trip ? Logic.mate(App.trip, App.me) : '상대방이';
   /* 상대방이 뭔가 고쳤을 때 */
   function refresh() { if (!cur) return; if (cur.live) paint(true); else if (cur.watch) cur.watch(); }
 
@@ -105,7 +106,7 @@
     const save = () => { const v = input.value.trim(); if (!v && o.required) { note.textContent = o.required; input.focus(); return; } const bad = o.check && o.check(v); if (bad) { note.textContent = bad; input.focus(); return; } o.save(v); };
     input.addEventListener('keydown', e => e.key === 'Enter' && !o.multi && !e.isComposing && save());
     sheet(o.title, () => [[head(o.title, o.hint), input, note], [h('button', { class: 'btn', onclick: save }, o.cta || '저장하기'), o.skip && h('button', { class: 'quiet', onclick: o.skip[1] }, o.skip[0])]],
-      { watch: () => { const n = now(); if (n !== start) note.textContent = n ? `상대방이 방금 '${n}'(으)로 적었어요. 저장하면 내 글로 바뀌어요` : '상대방이 방금 지웠어요'; } });
+      { watch: () => { const n = now(); if (n !== start) note.textContent = n ? `${mate()} 방금 '${n}'(으)로 적었어요. 저장하면 내 글로 바뀌어요` : `${mate()} 방금 지웠어요`; } });
     input.focus({ preventScroll: true });
   }
   function choose(o) {

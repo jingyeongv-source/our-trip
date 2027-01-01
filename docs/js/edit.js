@@ -22,7 +22,7 @@
     app.store.setMany(ch);
     return () => {
       const back = Object.fromEntries(Object.keys(ch).filter(p => same(get(app.store.live, p), ch[p])).map(p => [p, old[p]]));
-      if (!Object.keys(back).some(p => !/\/(by|at)$/.test(p))) return toast('그 사이 상대방이 바꿔서 그대로 뒀어요');
+      if (!Object.keys(back).some(p => !/\/(by|at)$/.test(p))) return toast(`그 사이 ${L.mate(app.trip, app.me)} 바꿔서 그대로 뒀어요`);
       app.store.setMany(back); toast('되돌렸어요');
     };
   }
@@ -167,14 +167,14 @@
     /* 상대방이 같은 일정을 바꿨을 때: 내가 적은 칸은 그대로, 안 건드린 칸만 새 내용으로 */
     function watch() {
       if (neu) return;
-      const e = app.trip.events[id]; if (!e) { if (!gone) { gone = true; say('상대방이 방금 이 일정을 뺐어요. 저장하면 다시 들어가요'); } return; }
+      const e = app.trip.events[id]; if (!e) { if (!gone) { gone = true; say(`${L.mate(app.trip, app.me)} 방금 이 일정을 뺐어요. 저장하면 다시 들어가요`); } return; }
       const back = gone; gone = false;
       const n = pick(e), l = Object.keys(n).filter(k => !same(n[k], start[k])); if (!l.length) { seen = e.at; if (back) say(''); return; }
       const mine = l.filter(dirty); const before = start; start = { ...n };
       for (const k of l) if (!mine.includes(k)) { if (k === 'pos') pos = n.pos; else if (k === 'kind') kind = n.kind; else if (!(k === 'note' && autoNote)) I[k].value = n[k]; }
       if (l.includes('pos') && !mine.includes('pos')) { map.set(pos); set(pos); } show();
       const told = l.filter(k => k !== 'way' || e.at !== seen); seen = e.at;
-      if (told.length) say(`상대방이 방금 바꿨어요 (${told.map(k => NAMES[k] + (k === 'time' ? ' ' + e.time : k === 'day' ? ' ' + L.md(n.day) : k === 'name' ? ' ' + n.name : '')).join(', ')})` + (mine.length ? '. 저장하면 내가 적은 내용으로 바뀌어요' : ''));
+      if (told.length) say(`${L.mate(app.trip, app.me)} 방금 바꿨어요 (${told.map(k => NAMES[k] + (k === 'time' ? ' ' + e.time : k === 'day' ? ' ' + L.md(n.day) : k === 'name' ? ' ' + n.name : '')).join(', ')})` + (mine.length ? '. 저장하면 내가 적은 내용으로 바뀌어요' : ''));
     }
     const mount = () => sheet(neu ? '일정 추가하기' : '일정 고치기', () => [body, [msg, h('button', { class: 'btn', onclick: () => done() }, '저장')]], { watch, left: () => { if (Object.keys(NAMES).some(dirty)) toast('저장하지 않고 닫았어요', '이어서 고치기', () => { mount(); set(pos); }); } });
 
@@ -236,7 +236,7 @@
     sheet('이동시간', () => [[h('p', { class: 'kind' }, prev ? prev.name + '에서' : L.longDate(e0.day)), h('h2', null, e0.name), h('p', { class: 'how' }, old ? '예전 값: ' + old.split('\n')[0] : '아직 적은 이동시간이 없어요'), link,
       h('div', { class: 'f' }, h('span', null, '이동수단'), seg), h('label', { class: 'f' }, h('span', null, '걸리는 시간 (분)'), min), h('label', { class: 'f' }, h('span', null, `2인 요금 (${CUR[unit]})`), fare)],
       [msg, h('button', { class: 'btn', onclick: done }, '저장'), e0.stale && h('button', { class: 'quiet', onclick: keep }, old ? '그대로 쓰기' : '비워두고 안내 없애기')]],
-      { watch() { const e = app.trip.events[id]; if (!e) return say('상대방이 방금 이 일정을 뺐어요'); if (!e.stale && e.way !== seen) { seen = e.way; say(`상대방이 방금 적었어요 (${(e.way || '그대로 쓰기').split('\n')[0]}). 저장하면 내가 적은 내용으로 바뀌어요`); } show(); },
+      { watch() { const e = app.trip.events[id]; if (!e) return say(`${L.mate(app.trip, app.me)} 방금 이 일정을 뺐어요`); if (!e.stale && e.way !== seen) { seen = e.way; say(`${L.mate(app.trip, app.me)} 방금 적었어요 (${(e.way || '그대로 쓰기').split('\n')[0]}). 저장하면 내가 적은 내용으로 바뀌어요`); } show(); },
         left: () => { if (!saved && (min.value !== first.min || fare.value !== first.fare || mode !== first.mode)) toast('이동시간을 저장하지 않고 닫았어요', '다시 열기', () => travel(app, id)); } });
     show();
   }

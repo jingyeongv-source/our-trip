@@ -111,13 +111,15 @@
     for (const [id, x, o] of all) if (!o.hidden) {
       x.prev = now[id]; x.sig = (x.prev ? events[x.prev].key : '-') + '>' + x.key;
       const mine = x.added ? !!x.way : o.way != null;
-      x.stale = mine ? o.wayFor !== x.sig : x.sig !== (was[id] || '-') + '>' + id || !!(x.mod.time && /\d\d:\d\d/.test(x.way || ''));
-      if (x.stale) delete x.way;
+      // 시간이나 메모만 바꾸면 그대로 두고, 앞 일정이나 장소가 달라진 구간만 다시 확인해요
+      x.stale = mine ? (o.wayFor != null ? o.wayFor !== x.sig : o.way !== '') : x.sig !== (was[id] || '-') + '>' + id;
+      x.oldWay = x.way || ''; x.seg = x.sig;
     }
+    const far = (x, s) => { x.stale = true; x.seg = x.sig + '#' + (s.pos ? s.pos.lat.toFixed(4) + ',' + s.pos.lng.toFixed(4) : s.name); };
     // 묵는 호텔을 바꾸면 다음 날 첫 일정까지의 이동시간도 다시 봐야 해요
     for (const d of Object.keys(trip.days)) {
       const s = startOf({ days: trip.days, stays: trip.stays, events }, d), f = s && s.moved && eventsOf({ events }, d)[0], x = f && events[f.id];
-      if (x && !x.added && !x.mod.way) { x.stale = true; delete x.way; }
+      if (x && !x.added && !x.mod.way) far(x, s);
     }
     // 같은 숙소가 여러 날이면 한 번 넣은 위치를 같이 써요
     for (const x of Object.values(events)) if (x.kind === '호텔' && !x.pos && !x.swap && !x.added) { const y = Object.values(events).find(y => y.kind === '호텔' && y.pos && !y.swap && y.name === x.name); if (y) x.pos = { ...y.pos }; }
@@ -126,8 +128,10 @@
       const T = { days: trip.days, stays: trip.stays, events }, am = startOf(T, d), l = eventsOf(T, d), pm = nightOf(T, d);
       l.forEach((e, i) => { if (!e.pos && !e.swap && e.kind !== '호텔' && HOME.test(e.name)) { const p = !i || /체크아웃/.test(e.name) ? am || pm : pm || am; if (p) events[e.id].home = p; } });
       // 숙소가 처음 위치에서 멀어졌으면, 숙소에 들렀다 나오는 이동시간도 다시 봐야 해요
-      l.forEach((e, i) => { const h = events[e.id].home; if (h && h.moved) for (const y of [l[i], l[i + 1]]) { const x = y && events[y.id]; if (x && !x.added && !x.mod.way && (x.way || x !== events[e.id])) { x.stale = true; delete x.way; } } });
+      l.forEach((e, i) => { const h = events[e.id].home; if (h && h.moved) for (const y of [l[i], l[i + 1]]) { const x = y && events[y.id]; if (x && !x.added && !x.mod.way && (x.way || x !== events[e.id])) far(x, h); } });
     }
+    // '그대로 쓰기'를 누른 구간은 또 달라지기 전까지 안내하지 않아요
+    for (const [, x, o] of all) if (!o.hidden) { if (x.stale && o.wayOk === x.seg) x.stale = false; if (x.stale) delete x.way; x.ride = !x.stale && o.ride && o.way != null ? o.ride : null; }
     const food = trip.food.map(f => {
       if (f.rank !== '1순위') return f; const r = Object.entries(trip.events).find(([, e]) => e.day === f.day && e.name === f.name); if (!r) return f;
       const x = events[r[0]]; if (!x || x.swap) return null;
@@ -135,14 +139,16 @@
     }).filter(Boolean);
     const moves = trip.moves.filter(m => {
       const r = Object.entries(trip.events).find(([, e]) => e.day === m.day && e.map && e.map === m.map) || Object.entries(trip.events).find(([, e]) => e.day === m.day && e.time === m.time); if (!r) return true;
-      const x = events[r[0]]; if (x && !x.stale && !x.mod.way) return true; lost[m.day] = true; return false;
+      const x = events[r[0]]; if (x && !x.stale && !x.mod.way) return true; if (!x || !x.ride) lost[m.day] = true; return false;
     });
+    const rates = { ...trip.rates, ...(live.rates || {}) };   // 직접 적은 2인 요금도 예상 교통비에 넣어요
+    for (const x of Object.values(events)) if (x.ride && x.ride.amt) moves.push({ day: x.day, pick: x.ride.mode, won: Math.round(x.ride.amt * (+rates[x.ride.cur] || 0)) });
     const days = over(trip.days, live.day), check = {};
     for (const [id, e] of Object.entries(trip.events)) { const x = events[id]; if ((!x || x.mod.day || x.mod.time || x.swap) && related(trip.days[e.day].must, e) && !((live.day || {})[e.day] || {}).must) check[e.day] = true; }
     for (const d of Object.keys(days)) days[d].must0 = trip.days[d].must;
     const spend = Object.entries(live.spend || {}).filter(([, s]) => s && s.day && s.amt).map(([id, s]) => ({ id, ...s }))
       .sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.ts || 0) - (a.ts || 0));
-    return { ...trip, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos: over(trip.todos, live.todo), stays, sos: over(trip.sos, live.sos), rates: { ...trip.rates, ...(live.rates || {}) } };
+    return { ...trip, days, events, removed, food, moves, lost, check, spend, pack: { ...trip.pack, ...(live.packAdd || {}) }, todos: over(trip.todos, live.todo), stays, sos: over(trip.sos, live.sos), rates };
   }
   /* '꼭 지킬 시간'에 나오는 일정인지 */
   function related(must, e) {

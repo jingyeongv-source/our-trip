@@ -47,7 +47,7 @@
       modeOf = t.moves; const w = new Set(['버스', '트램', '택시', '페리', '기차', '셔틀', '걷기', '배', ...t.moves.map(m => m.pick).filter(x => /^[가-힣]+$/.test(x || ''))]);
       MODE = new RegExp('(' + [...w].sort((a, b) => b.length - a.length).join('|') + ')(?=[ (에0-9]|$)');
     }
-    if (e.mod.way || e.added) return Detail.lines(e.way)[0].slice(0, 40);
+    if (e.mod.way || e.added) return Detail.lines(e.way)[0].slice(0, 40).replace(/약 (?=\d)/g, '');
     const parts = String(e.way || '').split(/ · |\n|, |\. /), timed = parts.find(p => MODE.test(p) && /\d+(시간|분)/.test(p)), p = timed || parts.find(p => MODE.test(p));
     if (p) return p.slice(p.search(MODE)).replace(/약 /g, '').trim();
     return parts[0].length <= 12 && !/\d/.test(parts[0]) ? parts[0] : '';
@@ -75,8 +75,8 @@
 
   function card(app, e, no, first, next, past) {
     const b = badge(app, e), mv = !first && moveText(e), photo = Art.photo(app, e);
-    const route = !first && e.stale && MapView.info(app, e).route, by = (e.added || Object.keys(e.mod).length > 0) && Edit.who(app, e);
-    return [!first && e.stale ? h('li', { class: 'mv again' }, h('span', null, '이동시간 다시 확인'), route && Detail.link(route, '길찾기', 'textlink')) : mv && h('li', { class: 'mv' }, h('span', null, mv)),
+    const by = (e.added || Object.keys(e.mod).length > 0) && Edit.who(app, e);
+    return [!first && e.stale ? h('li', { class: 'mv again' }, h('button', { onclick: () => Edit.travel(app, e.id) }, '이동시간 다시 확인', icon('right'))) : mv && h('li', { class: 'mv' }, h('span', null, mv)),
       h('li', { class: 'stop' + (app.done[e.id] ? ' done' : '') + (past ? ' past' : ''), 'data-id': e.id, 'data-k': e.kind },
         h('div', { class: 'when' }, !no && e.home ? h('span', { class: 'bed', 'data-k': '호텔', role: 'img', 'aria-label': '호텔에서' }, icon('호텔', 18)) : h('span', { class: no ? 'no' : 'dot', role: 'img', 'aria-label': no ? no + '번' : '지도에 없는 일정' }, no || ''), h('span', { class: 'time' }, e.time)),
         h('button', { class: 'card', onclick: () => Detail.event(app, e.id) }, photo,
@@ -143,7 +143,8 @@
       const s = slide; slide = 0;
       body.replaceChildren(...[h('h2', { class: 'dayhead' }, `Day ${ds.indexOf(day) + 1} `, h('span', null, `${+day.slice(5, 7)}.${+day.slice(8)}/${WD[new Date(day + 'T00:00:00Z').getUTCDay()]}${where.includes('→') ? ' · ' + where : ''}`)), h('ol', { class: 'line2' + (s > 0 ? ' from-right' : s < 0 ? ' from-left' : '') }, st && from(app, st), evs.map((e, i) => card(app, e, no[e.id], !i && !st, nx && nx.event.id === e.id)).flat().filter(Boolean)),
         D.must && h('section', { class: 'must' }, h('div', { class: 'pair' }, h('h2', null, '꼭 지킬 시간'), h('button', { class: 'textlink', onclick: () => Edit.must(app, day) }, '고치기')),
-          t.check[day] && h('p', { class: 'strong' }, '일정이 바뀌었어요. 확인해 주세요'), D.must.split(/, (?=\d\d:\d\d)/).map(x => h('p', null, x))),
+          t.check[day] && h('p', { class: 'strong' }, '일정이 바뀌었어요. 확인해 주세요'), D.must.split(/, (?=\d\d:\d\d)/).map(x => h('p', null, x)),
+          D.bring && [h('h2', { class: 'bring' }, '챙길 것'), h('p', null, D.bring)]),
         out > 0 && h('div', { class: 'after' }, h('button', { class: 'quiet', onclick: () => removed(app, day) }, `뺀 일정 ${out}개 보기`))].filter(Boolean));
       requestAnimationFrame(() => {
         const on = days.querySelector('.on'); if (moved && on) days.scrollTo({ left: on.offsetLeft - (days.clientWidth - on.offsetWidth) / 2, behavior: 'auto' });

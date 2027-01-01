@@ -2,7 +2,7 @@
 (function () {
   const { h, icon, sheet, close, toast, ask, choose } = UI, L = Logic;
   const KINDS = ['관광', '밥집', '호텔', '이동'], NAMES = { day: '날짜', time: '시간', name: '이름', kind: '구분', pos: '위치', way: '가는 법', note: '메모' };
-  const CELLS = ['day', 'time', 'kind', 'name', 'way', 'wayFor', 'note', 'pos', 'swap', 'hidden', 'bookOk', 'by', 'at'];
+  const CELLS = ['day', 'time', 'kind', 'name', 'way', 'wayFor', 'wayOk', 'ride', 'note', 'pos', 'swap', 'hidden', 'bookOk', 'by', 'at'];
   const get = (o, p) => { const v = p.split('/').reduce((a, k) => a == null ? a : a[k], o); return v === undefined ? null : v; };
   const flat = v => v && typeof v === 'object' ? JSON.stringify(Object.keys(v).sort().filter(k => v[k] != null).map(k => [k, flat(v[k])])) : JSON.stringify(v == null ? null : v);
   const same = (a, b) => flat(a) === flat(b), at2 = n => String(n).padStart(2, '0');
@@ -86,7 +86,7 @@
         const v = app.store.live, ch = {};
         for (const id of Object.keys(v.ev || {})) Object.assign(ch, clear(app, id));
         for (const id of Object.keys(v.add || {})) if (!v.add[id].hidden) Object.assign(ch, { [`add/${id}/hidden`]: true }, stamp(app, 'add/' + id));
-        for (const d of Object.keys(v.day || {})) for (const c of ['must', 'by', 'at']) if (v.day[d][c] != null) ch[`day/${d}/${c}`] = null;
+        for (const d of Object.keys(v.day || {})) for (const c of ['must', 'bring', 'by', 'at']) if (v.day[d][c] != null) ch[`day/${d}/${c}`] = null;
         const undo = save(app, ch); close(); toast('처음 일정으로 되돌렸어요', '되돌리기', undo);
       } }, '되돌리기'), h('button', { class: 'quiet', onclick: () => all(app) }, '취소')]]);
   }
@@ -192,15 +192,15 @@
       const swap = swapped();
       // 먼저 저장하고, 장소 이름이 바뀌었으면 위치도 바꿀지 물어봐요. 답하지 않고 닫아도 저장돼 있어요
       const where = dirty('name') && !dirty('pos') && !renamed && v.kind !== '이동' && start.kind !== '이동' && (next => choose({ title: '저장했어요. 지도 위치도 바꿀까요?', hint: v.name, options: [{ value: 'same', label: '아니요, 같은 곳이에요' }, { value: 'new', label: '네, 새 위치를 정할게요' }, { value: 'none', label: '다른 곳인데 위치는 비워둘게요' }],
-        pick: a => { if (a === 'new') return open(app, id, null, true); if (a === 'none') commit(app, id, { ...(raw ? { [r + '/swap']: true, [r + '/pos']: false } : { [r + '/pos']: null }), [r + '/way']: null, [r + '/wayFor']: null, ...stamp(app, r) }, '일정을 바꿨어요'); else next(); after(id, v.day); } }));
+        pick: a => { if (a === 'new') return open(app, id, null, true); if (a === 'none') commit(app, id, { ...(raw ? { [r + '/swap']: true, [r + '/pos']: false } : { [r + '/pos']: null }), [r + '/way']: null, [r + '/wayFor']: null, [r + '/ride']: null, ...stamp(app, r) }, '일정을 바꿨어요'); else next(); after(id, v.day); } }));
       for (const k of ['day', 'time', 'kind', 'name', 'note']) if (dirty(k)) put(k, raw ? (v[k] === (raw[k] || '') ? null : v[k]) : v[k] || null);
       if (swap && raw) { put('swap', true); if (!v.note || v.note === start.note && oldNote()) put('note', raw.note ? '' : null); }
       if (dirty('pos')) { const m = (app.store.live.map || {})[id]; put('pos', raw ? (v.pos ? (m && !m.guess && same(v.pos, { lat: m.lat, lng: m.lng }) ? null : v.pos) : m ? false : null) : v.pos); }
       if (raw && e0.swap && dirty('pos') && ch[r + '/pos'] === null && v.pos && v.name === raw.name) { put('swap', null); if (!v.note) put('note', null); }   // 처음 장소로 돌아왔어요
-      if (dirty('way')) put('way', v.way || (raw && raw.way ? '' : null)); else if (swap) { put('way', null); put('wayFor', null); }
+      if (dirty('way')) put('way', v.way || (raw && raw.way ? '' : null)); else if (swap) { put('way', null); put('wayFor', null); put('ride', null); }
       if (gone) put('hidden', null);
       if (!Object.keys(ch).length) return close();
-      if (dirty('way')) put('wayFor', v.way ? L.merge(app.raw, app.store.preview(ch)).events[id].sig : null);
+      if (dirty('way')) { put('wayFor', L.merge(app.raw, app.store.preview(ch)).events[id].sig); put('ride', null); }
       commit(app, id, { ...ch, ...stamp(app, r) }, '일정을 바꿨어요', where); after(id, v.day);
     }
     const after = (x, d) => setTimeout(() => !UI.isOpen() && Plan.show(x, d), 420);
@@ -208,5 +208,37 @@
   }
   /* 숙소 이름: 한 밤에만 적으면 나머지 밤에도 같이 나와요 */
   const nameStay = (app, id, v) => { const r = root(app, id); commit(app, id, { [`${r}/name`]: v === app.raw.events[id].name ? null : v, ...stamp(app, r) }, '숙소 이름을 바꿨어요'); };
-  window.Edit = { nameStay, open, move, remove, restore, reset, must, all, who, booked, list };
+
+  /* 이동시간 확인하기: 앞 일정에서 오는 길의 이동수단, 시간, 2인 요금. 구글 지도는 링크로만 열어요 */
+  const MODES = { 걷기: 'walking', 대중교통: 'transit', 택시: 'driving', 기차: 'transit' }, CUR = { EUR: '유로', CZK: '코루나', KRW: '원' };
+  const long = m => [m >= 60 && Math.floor(m / 60) + '시간', m % 60 && m % 60 + '분'].filter(Boolean).join(' ');
+  const money = (n, c) => (Number.isInteger(n) ? n.toLocaleString('ko-KR') : n.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + CUR[c];
+  function travel(app, id) {
+    const e0 = app.trip.events[id]; if (!e0) return;
+    const old = e0.way || e0.oldWay || '', ride = (app.store.live[app.raw.events[id] ? 'ev' : 'add'] || {})[id]?.ride, cur = app.trip.days[e0.day].cur || 'EUR';
+    const t = old.match(/(?:(\d+)시간)?\s*(?:(\d+)분)?/g).find(x => /\d/.test(x)) || '', had = ride || { min: (+(t.match(/(\d+)시간/) || [])[1] || 0) * 60 + (+(t.match(/(\d+)분/) || [])[1] || 0) };
+    let mode = ride ? ride.mode : /택시|볼트/.test(old) ? '택시' : /기차/.test(old) ? '기차' : !old || /걷기|바로/.test(old) ? '걷기' : '대중교통', seen = e0.way, saved = false;
+    const first = { mode, min: e0.stale ? '' : String(had.min || ''), fare: !e0.stale && ride && ride.amt ? String(ride.amt) : '' }, unit = ride && ride.cur || cur;
+    const min = h('input', { type: 'text', inputmode: 'numeric', value: first.min, maxlength: 4, autocomplete: 'off', placeholder: '예: 10' }), fare = h('input', { type: 'text', inputmode: 'decimal', value: first.fare, maxlength: 9, autocomplete: 'off', placeholder: '안 들면 비워두세요' });
+    const msg = h('p', { class: 'note', role: 'status', hidden: true }), say = t => { msg.textContent = t; msg.hidden = !t; };
+    const seg = h('div', { class: 'seg four', role: 'group', 'aria-label': '이동수단' }, Object.keys(MODES).map(k => h('button', { type: 'button', 'data-v': k, onclick: () => { mode = k; show(); } }, k)));
+    const prev = app.trip.events[e0.prev] || L.startOf(app.trip, e0.day), link = h('a', { class: 'soft wide', target: '_blank', rel: 'noopener' }, '구글 지도에서 확인');
+    for (const i of [min, fare]) i.addEventListener('input', () => say(''));
+    const show = () => { seg.childNodes.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === mode))); const u = MapView.info(app, { ...app.trip.events[id] || e0, id }).route; link.hidden = !u; if (u) { const w = new URL(u); w.searchParams.set('travelmode', MODES[mode]); link.href = w.href; } };
+    const r = root(app, id), write = (ch, text) => { saved = true; UI.freeze(); const undo = save(app, { ...ch, ...stamp(app, r) }); close(); toast(text, '되돌리기', undo); };
+    function done() {
+      const m = min.value.trim(), f = fare.value.trim().replace(',', '.'), e = app.trip.events[id]; if (!e) return close();
+      if (!/^\d+$/.test(m) || +m < 1 || +m > 1440) { say('걸리는 시간을 분으로 적어주세요. 예: 10'); return min.focus(); }
+      if (f && !/^\d+(\.\d{1,2})?$/.test(f)) { say('요금은 숫자로 적어주세요. 예: 12.50'); return fare.focus(); }
+      write({ [r + '/way']: [`${mode} 약 ${long(+m)}`, +f > 0 && `2인 ${money(+f, unit)}`].filter(Boolean).join(' · '), [r + '/wayFor']: e.sig, [r + '/wayOk']: null, [r + '/ride']: { mode, min: +m, ...(+f > 0 ? { amt: +f, cur: unit } : {}) } }, '이동시간을 저장했어요');
+    }
+    const keep = () => { const e = app.trip.events[id]; e ? write({ [r + '/wayOk']: e.seg }, old ? '예전 이동시간을 그대로 써요' : '안내를 없앴어요') : close(); };
+    sheet('이동시간', () => [[h('p', { class: 'kind' }, prev ? prev.name + '에서' : L.longDate(e0.day)), h('h2', null, e0.name), h('p', { class: 'how' }, old ? '예전 값: ' + old.split('\n')[0] : '아직 적은 이동시간이 없어요'), link,
+      h('div', { class: 'f' }, h('span', null, '이동수단'), seg), h('label', { class: 'f' }, h('span', null, '걸리는 시간 (분)'), min), h('label', { class: 'f' }, h('span', null, `2인 요금 (${CUR[unit]})`), fare)],
+      [msg, h('button', { class: 'btn', onclick: done }, '저장'), e0.stale && h('button', { class: 'quiet', onclick: keep }, old ? '그대로 쓰기' : '비워두고 안내 없애기')]],
+      { watch() { const e = app.trip.events[id]; if (!e) return say('상대방이 방금 이 일정을 뺐어요'); if (!e.stale && e.way !== seen) { seen = e.way; say(`상대방이 방금 적었어요 (${(e.way || '그대로 쓰기').split('\n')[0]}). 저장하면 내가 적은 내용으로 바뀌어요`); } show(); },
+        left: () => { if (!saved && (min.value !== first.min || fare.value !== first.fare || mode !== first.mode)) toast('이동시간을 저장하지 않고 닫았어요', '다시 열기', () => travel(app, id)); } });
+    show();
+  }
+  window.Edit = { travel, nameStay, open, move, remove, restore, reset, must, all, who, booked, list };
 })();

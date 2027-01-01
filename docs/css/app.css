@@ -72,7 +72,7 @@ nav .on { color: var(--accent); } nav .on span { font-weight: 700; }
 .sheet-foot { padding: 12px 20px calc(20px + var(--safe)); }
 .sheet h2 { font-size: 24px; line-height: 1.35; letter-spacing: -.02em; margin: 6px 0 12px; }
 .kind { display: flex; gap: 6px; align-items: center; color: var(--dim); }
-.how { font-size: 16px; line-height: 1.6; padding-bottom: 12px; }
+.how { white-space: pre-line; font-size: 16px; line-height: 1.6; padding-bottom: 12px; }
 .info { padding: 14px 0; border-top: 1px solid var(--line); }
 dt { color: var(--dim); margin-bottom: 2px; } dd { font-size: 16px; }
 .dim { color: var(--dim); } .strong, .code { font-weight: 600; }
@@ -204,3 +204,7 @@ body.onmap { overflow: hidden; } body.onmap main { height: 100vh; height: 100dvh
 
 /* 저장이 안 됐을 때 */
 .offline.failed { background: var(--card); color: var(--ink); border-bottom: 1px solid var(--line); } .offline.failed b { color: var(--need); } .offline.failed .textlink { margin-right: 20px; }
+
+/* 이동시간 확인하기 */
+.again button { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; margin-left: 8px; padding: 4px 8px 4px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--accent); font-weight: 600; } .seg.four button { padding-left: 4px; padding-right: 4px; }
+.must .bring { margin-top: 16px; }

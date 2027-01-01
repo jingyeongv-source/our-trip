@@ -161,7 +161,7 @@
     I.day.addEventListener('change', show);
     const more = h('details', { class: 'morefold' }, h('summary', null, h('span', { class: 'grow' }, '더 고치기'), side, icon('down')),
       field('날짜', I.day), h('div', { class: 'f' }, h('span', null, '구분'), seg), field('가는 법', I.way), field('메모', I.note));
-    const body = [h('h2', null, neu ? '일정 추가하기' : '일정 고치기'), field('시간', I.time, !neu && !start.time && `지금은 '${e0.time}'이에요. 정해진 시간이 있으면 골라주세요`), field('이름', I.name, e0.fly && '도시와 도착 시간은 항공편 고치기에서 바꿔요'),
+    const body = [h('h2', null, neu ? '일정 추가하기' : '일정 고치기'), field('시간', I.time, !neu && !start.time && `지금은 '${e0.time}'이에요. 정해진 시간이 있으면 골라주세요`), field('이름', I.name, e0.fly && `도시와 도착 시간은 ${Fly.word(e0)} 고치기에서 바꿔요`),
       h('div', { class: 'f' }, h('span', null, '위치'), map.el, status, hint, h('div', { class: 'row2 even' }, h('button', { class: 'soft', type: 'button', onclick: search }, '이름으로 찾기'), h('button', { class: 'soft', type: 'button', onclick: paste }, '링크나 좌표 넣기')), panel, clearBtn),
       h('div', { class: 'f' }, h('span', null, '예약 파일'), files.el, h('small', null, Files.HELP)), more];
 

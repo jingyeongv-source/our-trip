@@ -230,7 +230,7 @@
       const f = (live.fly || {})[id]; if (!f || !f.from || !f.to || x.swap) continue;
       const arr = isClock(f.arr || '') ? f.arr : '', todo = x.todo && todos[x.todo], land = new Date(Date.parse(x.day) + (f.plus ? 864e5 : 0)).toISOString().slice(0, 10);
       x.fly = { ...f, arr, land, state: f.state || (todo ? todo.status : x.status) || '할 일' }; if (HOMELAND.test(f.from)) x.off = KR;
-      x.name = `✈ ${f.from} → ${[land !== x.day && arr && md(land), arr, f.to].filter(Boolean).join(' ')}${f.temp ? ' (임시 시간)' : ''}`;
+      x.name = `${f.rail ? '기차' : '✈'} ${f.from} → ${[land !== x.day && arr && md(land), arr, f.to].filter(Boolean).join(' ')}${f.temp ? ' (임시 시간)' : ''}`;
       if (arr && !trip.days[land] && land > Object.keys(trip.days).sort().pop()) {
         days[land] = days[land] || { title: `${md(land)} (${WD[new Date(land + 'T00:00:00Z').getUTCDay()]}) ${f.to} 도착`, city: f.to, cur: HOMELAND.test(f.to) ? 'KRW' : 'EUR', land: true };
         events['land-' + id] = { day: land, time: arr, min: toMin(arr), kind: '이동', name: f.to + ' 도착', mod: {}, swap: false, landOf: id, ...(HOMELAND.test(f.to) ? { off: KR } : {}) };

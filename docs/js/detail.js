@@ -57,7 +57,7 @@
           e.way ? row('가는 법', para(e.way), text('이동시간 고치기', () => Edit.travel(app, id))) : (e.prev || L.startOf(t, e.day)) && row('가는 법', h('p', null, e.stale ? '이동시간을 다시 확인해 주세요' : '아직 적지 않았어요'), text(e.stale ? '확인하기' : '이동시간 적기', () => Edit.travel(app, id))),
           mv && (ways || mv.ticket) && row('다르게 가려면', ways && h('p', null, ways), mv.ticket && h('p', null, '표: ' + mv.ticket)),
           b && row('예약', h('p', null, b.text), b.s !== '완료' && e.open && !/예약 끝/.test(e.open) && para(todo && todo.due !== app.raw.todos[e.todo].due ? L.dueDate(todo) + ' 예약' : e.open), b.s !== '완료' && e.openUrl && link(e.openUrl, '예약 사이트 열기', 'textlink')),
-          todo && !e.fly && row('예약번호', todo.code && h('p', { class: 'code' }, todo.code), text(todo.code ? '예약번호 고치기' : '예약번호 적기', () => code(app, e.todo, () => event(app, id)))),
+          todo && !(e.fly && !e.fly.rail) && row('예약번호', todo.code && h('p', { class: 'code' }, todo.code), text(todo.code ? '예약번호 고치기' : '예약번호 적기', () => code(app, e.todo, () => event(app, id)))),
           e.alt && row('자리 없으면', h('p', { class: 'strong' }, e.alt), alt && h('p', null, `★${alt.rating} · ${alt.menu}`), alt && alt.hours && h('p', null, '영업시간 ' + alt.hours), e.altMap && link(e.altMap, '2순위 지도 열기', 'textlink')),
           food && food.hours && row('영업시간', h('p', null, food.hours)),
           e.bag && row('캐리어', h('p', null, e.bag.replace('🧳 ', ''))),

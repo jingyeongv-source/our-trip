@@ -75,7 +75,7 @@
 
   const wrap = (app, e, c) => { const f = [...(e.files || []), ...(e.innFiles || [])]; return e.spots || f.length ? h('div', { class: 'cardbox' }, c, f.length > 0 && Files.button(f), e.spots && Spots.fold(app, e)) : c; };
   function card(app, e, no, first, next, past) {
-    const b = badge(app, e), mv = !first && moveText(e), photo = Art.photo(app, e);
+    const b = badge(app, e), mv = !first && !(e.fly && e.fly.rail && /^기차/.test(e.way || '')) && moveText(e), photo = Art.photo(app, e);
     const by = (e.added || Object.keys(e.mod).length > 0) && Edit.who(app, e);
     return [!first && e.stale ? h('li', { class: 'mv again' }, h('button', { onclick: () => Edit.travel(app, e.id) }, '이동시간 다시 확인', icon('right'))) : mv && h('li', { class: 'mv' }, h('span', null, mv)),
       h('li', { class: 'stop' + (app.done[e.id] ? ' done' : '') + (past ? ' past' : ''), 'data-id': e.id, 'data-k': e.kind },
